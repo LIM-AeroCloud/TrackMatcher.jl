@@ -304,7 +304,7 @@ function find_timespan(
         ifile -= 1 # move to previous file
         ifile < 1 && break # stop at first file
         ispan -= irow # reduce data span by number of rows in the last file
-        irow = length(sat.granules[ifile].time) # calculate new row number
+        irow = length(sat.granules.time[ifile]) # calculate new row number
         # Save indices
         pushfirst!(nstop, irow)
         irow - ispan ≤ 0 ? pushfirst!(nstart, 1) : pushfirst!(nstart, irow - ispan)
@@ -313,11 +313,11 @@ function find_timespan(
 
     # Reset row and file indices and dataspan
     irow, ifile, ispan = obsindex.time, obsindex.file, dataspan
-    len = length(sat.granules[ifile].time)
+    len = length(sat.granules.time[ifile])
     ispan -= len - irow + 1
 
     # Find file and time indices in granules following the intersection
-    while ispan ≥ 0 && ifile < size(sat.metadata.granules, 1)
+    while ispan ≥ 0 && ifile < length(sat.granules)
         ifile += 1 # move to next file
         len = length(sat.granules.time[ifile]) # number of time indices in granule
         push!(nstart, 1)

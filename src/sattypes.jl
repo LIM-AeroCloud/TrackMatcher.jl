@@ -99,7 +99,7 @@ struct SecondaryMetadata{T<:AbstractFloat} <: SecondarySet{T}
     resolution::Union{String,SortedSet{String}}
     product::SatProduct
     version::Union{String,SortedSet{String}}
-    date::NamedTuple{(:start,:stop),Tuple{Date,Date}}
+    date::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}}
     created::AbstractDateTime
     loadtime::Dates.CompoundPeriod
     attachments
@@ -110,7 +110,7 @@ struct SecondaryMetadata{T<:AbstractFloat} <: SecondarySet{T}
         resolution::Union{String,SortedSet{String}},
         product::SatProduct,
         version::Union{String,SortedSet{String}},
-        date::NamedTuple{(:start,:stop),Tuple{Date,Date}},
+        date::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
         created::AbstractDateTime,
         loadtime::Dates.CompoundPeriod,
         attachments
@@ -120,7 +120,7 @@ struct SecondaryMetadata{T<:AbstractFloat} <: SecondarySet{T}
             throw(ArgumentError("SecondaryMetadata root ids must be sequential from 1\n"*
                 "got: $(collect(keys(roots)))"))
         # ℹ Empty sets use a placeholder date in year 9999, so only the lower limit is checked
-        Date(2000) ≤ date.start ≤ date.stop ||
+        DateTime(2000) ≤ date.start ≤ date.stop ||
             throw(ArgumentError("SecondaryMetadata date must be ordered and newer than 2000\n"*
                 "got: $date"))
         new{T}(roots, resolution, product, version, date, created, loadtime, attachments)
@@ -129,8 +129,8 @@ end #struct SecondaryMetadata
 
 #* Constructor for empty SecondaryMetadata
 SecondaryMetadata{T}() where T<:AbstractFloat = SecondaryMetadata{T}(
-    OrderedDict{UInt16,String}(), "", unknown, "",
-    (start=Dates.now(), stop=Dates.now()), Dates.now(), Dates.CompoundPeriod(), nothing
+    OrderedDict{UInt16,String}(), SortedSet{String}(), unknown, SortedSet{String}(),
+    (start=DateTime(9999), stop=DateTime(9999)), Dates.now(), Dates.CompoundPeriod(), nothing
 )
 
 #* Constructor for default Float32 SecondaryMetadata
@@ -301,11 +301,12 @@ function SatSet{T}(
             nfiles = load_satdata!(granules, file, root, roots, nfiles)
         catch e
             @warn "read error; data skipped" file exception=(e, catch_backtrace())
-            pop!(granules)
         end
         pm.next!(progress)
     end
     pm.finish!(progress)
+    # Drop preallocated slots of skipped files
+    resize!(granules, nfiles)
     # Create and return SatSet from loaded granules
     create_satset(granules, product, filedict, roots, t0, attachments)
 end

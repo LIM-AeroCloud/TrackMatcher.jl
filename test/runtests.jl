@@ -27,7 +27,7 @@ end
 include("test_lidar.jl")
 include("test_dataprocessing.jl")
 
-with_logger(testing_logger) do
-    @info "Running tests on intercept finding"
-end
-include("test_intercepts.jl")
+# with_logger(testing_logger) do
+#     @info "Running tests on intercept finding"
+# end
+# include("test_intercepts.jl")

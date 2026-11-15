@@ -41,7 +41,6 @@ function load_satdata!(
     catch e
         @warn "read error; data skipped" file exception=(e, catch_backtrace())
         nfiles -= 1
-        pop!(granules)
     end
     return nfiles
 end #constructor 2 SatData
@@ -85,7 +84,16 @@ Add the given `file` from the `root` directory to the `filedict` under the appro
 satellite product type, determined from the file name.
 """
 function add_file!(filedict::Dict, file::String, root::String)
-    regex = r"^(?:\w+_)*?(\d+(?:km|m))?([A-Za-z]+)?(?:-[A-Za-z]+)*(?:[-_]?[Vv])?(\d+(?:[-.]\d+)?)?(?:\..*)?$"
+    regex = r"""
+        ^(?:[^_]+_)*?                        # leading tokens, e.g., CAL_LID_L2_ or 1_
+        (\d+(?:km|m))?                       # 1: resolution
+        ([A-Za-z]+)                          # 2: product
+        (?:-(?![Vv]\d)[A-Za-z][A-Za-z0-9]*)* # qualifiers, e.g., -Standard, but not -V4
+        (?:[-_]?[Vv])?[-_]?                  # version marker
+        (\d+(?:[-.]\d{1,2})?)?               # 3: version
+        (?:_\d+)?                            # file index
+        (?:\..*)?$                           # time stamp and extension
+    """x
     matches = match(regex, file)
     if isnothing(matches)
         haskey(filedict[unknown]["sources"], root) || (filedict[unknown]["sources"][root] = String[])
@@ -94,7 +102,7 @@ function add_file!(filedict::Dict, file::String, root::String)
         return
     end
     type = isnothing(matches.captures[2]) ? nothing : Symbol(lowercase(matches.captures[2]))
-    product = if !isnothing(type) && type in Symbol.(instances(TrackMatcher.SatProduct))
+    product = if !isnothing(type) && type in Symbol.(instances(SatProduct))
         eval(type)
     else
         unknown
@@ -137,7 +145,7 @@ function create_satset(
     # Return SatSet constructor
     tend = Dates.now()
     date = if isempty(granules)
-        (start=Date(9999), stop=Date(9999))
+        (start=DateTime(9999), stop=DateTime(9999))
     else
         tstart = [granule.metadata.date.start for granule in granules]
         tstop = [granule.metadata.date.stop for granule in granules]

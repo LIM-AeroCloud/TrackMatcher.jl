@@ -15,23 +15,23 @@
     @test TrackMatcher.scandir(joinpath("data", "caliop", "correct"), [".h5", ".hdf"]) == mixed_files
     @test isempty(TrackMatcher.scandir(joinpath("data", "caliop", "no_satdata"), ".h5"))
     @test @test_logs(
-        (:info, "satellite data type auto-detected as CPro"),
-        (:warn, "the given folder contains 1 non-CPro files which will be ignored"),
-        test_sat_datafiles(mixed_files, unknown, cpro_files, cpro)
+        (:info, "satellite data type auto-detected as cpro"),
+        (:warn, "the given folder contains 1 non-cpro files which will be ignored"),
+        test_sat_datafiles(mixed_files, unknown, cpro_files, TrackMatcher.cpro)
     )
     @test @test_logs(
-        (:warn, "the given folder contains 1 non-CPro files which will be ignored"),
-        test_sat_datafiles(mixed_files, cpro, cpro_files)
+        (:warn, "the given folder contains 1 non-cpro files which will be ignored"),
+        test_sat_datafiles(mixed_files, TrackMatcher.cpro, cpro_files)
     )
     @test @test_logs(
-        (:warn, "the given folder contains 2 non-CLay files which will be ignored"),
-        test_sat_datafiles(mixed_files, clay, clay_files)
+        (:warn, "the given folder contains 2 non-clay files which will be ignored"),
+        test_sat_datafiles(mixed_files, TrackMatcher.clay, clay_files)
     )
-    @test test_sat_datafiles(cpro_files, cpro, cpro_files)
+    @test test_sat_datafiles(cpro_files, TrackMatcher.cpro, cpro_files)
     @test @test_logs(
-        (:warn, "the given folder contains 2 non-CLay files which will be ignored"),
-        (:warn, "no CLay data files found, TrackMatcher requires CALIOP data"),
-        test_sat_datafiles(cpro_files, clay, empty_files)
+        (:warn, "the given folder contains 2 non-clay files which will be ignored"),
+        (:warn, "no clay data files found, TrackMatcher requires CALIOP data"),
+        test_sat_datafiles(cpro_files, TrackMatcher.clay, empty_files)
     )
     @test @test_logs(
         (:warn, "no satellite data files found, TrackMatcher requires CALIOP data"),
@@ -47,14 +47,15 @@ end
         @test sat_cpro.granules.lon isa Vector{Vector{Float32}}
         @test sat_cpro.metadata.roots[0x0001] == realpath(cpro_src)
         @test metadata(sat_cpro.metadata)
-        @test sat_cpro.metadata.type == :CPro
+        @test sat_cpro.metadata.product == TrackMatcher.cpro
         mktempdir() do root
-            touch(joinpath(root, "CPro_01.h5"))
+            HDF5.h5open(joinpath(root, "1_05kmCPro_V1-23.h5"), "w") do file
+            end
             sat = @test_logs(
+                (:info, "loading 1 cpro satellite files"),
                 (:warn, "read error; data skipped"),
-                (:warn, "no satellite data files successfully loaded"),
                 match_mode=:any,
-                SatSet(root, type=:CPro)
+                SatSet(root, type=TrackMatcher.cpro)
             )
             @test sat.metadata.date == (start=DateTime(9999), stop=DateTime(9999))
         end
@@ -65,14 +66,15 @@ end
         @test sat_clay.granules.lon isa Vector{Vector{Float32}}
         @test sat_clay.metadata.roots[0x0001] == realpath(clay_src)
         @test metadata(sat_clay.metadata)
-        @test sat_clay.metadata.type == :CLay
+        @test sat_clay.metadata.product == TrackMatcher.clay
         mktempdir() do root
-            touch(joinpath(root, "CLay_01.h5"))
+            HDF5.h5open(joinpath(root, "1_05kmCLay_V1-23.h5"), "w") do file
+            end
             sat = @test_logs(
+                (:info, "loading 1 clay satellite files"),
                 (:warn, "read error; data skipped"),
-                (:warn, "no satellite data files successfully loaded"),
                 match_mode=:any,
-                SatSet(root, type=:CLay)
+                SatSet(root, type=TrackMatcher.clay)
             )
             @test sat.metadata.date == (start=DateTime(9999), stop=DateTime(9999))
         end
@@ -82,23 +84,23 @@ end
         @test isempty(sat)
         sat = SatData()
         @test isempty(sat)
-        sd = SatData(joinpath(@__DIR__, "data", "caliop", "CPro", "CPro_1.h5"))
-        st = SatTrack(joinpath(@__DIR__, "data", "caliop", "CPro", "CPro_1.h5"))
-        st32 = SatTrack{Float32}(joinpath(@__DIR__, "data", "caliop", "CPro", "CPro_1.h5"))
+        cpro_file = joinpath("CPro", "1_05kmCPro_V1-23.h5")
+        cpro_root = joinpath(@__DIR__, "data", "caliop")
+        sd = SatData(cpro_file, cpro_root)
+        st = SatTrack(cpro_file, cpro_root)
+        st32 = SatTrack{Float32}(cpro_file, cpro_root)
         @test sd == st == st32
         sat = SecondaryMetadata()
-        @test sat.type == :undef
+        @test sat.product == unknown
+        @test isempty(sat.version) && isempty(sat.resolution)
         @test isempty(sat.roots)
         @test isempty(sat.loadtime.periods)
         @test isnothing(sat.attachments)
-        @test sat.granules == DataFrame(file = String[], root = UInt16[], tstart = DateTime[], tstop = DateTime[],
-            latmin = Float32[], latmax = Float32[], elonmin = Float32[], elonmax = Float32[],
-            wlonmin = Float32[], wlonmax = Float32[])
-
+        @test sat.date == (start=DateTime(9999), stop=DateTime(9999))
         s64 = SatSet{Float64}(sat_cpro)
-        sat64 = SatSet{Float64}(cpro_src, type=:CPro)
-        sec64 = SecondarySet{Float64}(cpro_src, type=:CPro)
-        sec32 = SecondarySet(cpro_src, type=:CPro)
+        sat64 = SatSet{Float64}(cpro_src, type=TrackMatcher.cpro)
+        sec64 = SecondarySet{Float64}(cpro_src, type=TrackMatcher.cpro)
+        sec32 = SecondarySet(cpro_src, type=TrackMatcher.cpro)
         @test s64 == sat64 == sec64
         @test sec32 ≈ sec64 atol = 1e-6
         @test sat64.granules.lat isa Vector{Vector{Float64}}
@@ -108,7 +110,7 @@ end
         @test sec32.granules.lat isa Vector{Vector{Float32}}
         @test sec32.granules.lon isa Vector{Vector{Float32}}
         @test metadata(sat64.metadata)
-        @test sat64.metadata.type == :CPro
+        @test sat64.metadata.product == TrackMatcher.cpro
     end
 end
 
@@ -231,43 +233,34 @@ end
         @testset "extract timespan" begin
             # Test loading of observational data from granules
             @test TrackMatcher.find_timespan(sat_cpro, (file=2, time=1015)) == DataFrame(
-                time=[1000:1030],
-                file=[2]
+                time=[1000:1030], file=[2]
             )
             @test TrackMatcher.find_timespan(sat_cpro, (file=1, time=4220)) == DataFrame(
-                time=[4205:4224, 1:11],
-                file=[1, 2]
+                time=[4205:4224, 1:11], file=[1, 2]
             )
             @test TrackMatcher.find_timespan(sat_cpro, (file=2, time=3)) == DataFrame(
-                time=[4212:4224, 1:18],
-                file=[1, 2]
+                time=[4212:4224, 1:18], file=[1, 2]
             )
             # Window ends exactly at a granule boundary: no additional granule required
             @test TrackMatcher.find_timespan(sat_cpro, (file=2, time=16)) == DataFrame(
-                time=[1:31],
-                file=[2]
+                time=[1:31], file=[2]
             )
             @test TrackMatcher.find_timespan(sat_cpro, (file=1, time=4209)) == DataFrame(
-                time=[4194:4224],
-                file=[1]
+                time=[4194:4224], file=[1]
             )
             # Window overshoots a granule boundary by exactly one sample
             @test TrackMatcher.find_timespan(sat_cpro, (file=2, time=15)) == DataFrame(
-                time=[4224:4224, 1:30],
-                file=[1, 2]
+                time=[4224:4224, 1:30], file=[1, 2]
             )
             @test TrackMatcher.find_timespan(sat_cpro, (file=1, time=4210)) == DataFrame(
-                time=[4195:4224, 1:1],
-                file=[1, 2]
+                time=[4195:4224, 1:1], file=[1, 2]
             )
             # Overshoot by one sample at the edges of the data set
             @test TrackMatcher.find_timespan(sat_cpro, (file=1, time=15)) == DataFrame(
-                time=[1:30],
-                file=[1]
+                time=[1:30], file=[1]
             )
             @test TrackMatcher.find_timespan(sat_cpro, (file=7, time=4210)) == DataFrame(
-                time=[4195:4224],
-                file=[7]
+                time=[4195:4224], file=[7]
             )
             # Window size is always 2 * dataspan + 1 away from the data set edges
             for (file, time) in ((2, 14), (2, 15), (2, 16), (1, 4209), (1, 4210), (1, 4211))
@@ -279,8 +272,7 @@ end
                 file=[1, 2, 3, 4, 5]
             )
             @test TrackMatcher.find_timespan(sat_cpro, (file=6, time=3), 10_000) == DataFrame(
-                time=[2195:4224, 1:3744, 1:4224, 1:3728, 1:4224],
-                file=[3, 4, 5, 6, 7]
+                time=[2195:4224, 1:3744, 1:4224, 1:3728, 1:4224], file=[3, 4, 5, 6, 7]
             )
         end
     end
