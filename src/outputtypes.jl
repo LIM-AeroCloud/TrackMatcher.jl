@@ -37,7 +37,7 @@ struct XMetadata{T} <: Intersection{T}
     atol::T
     lidarrange::NamedTuple{(:top,:bottom),Tuple{T,T}}
     lidarprofile::NamedTuple
-    sattype::Symbol
+    satproduct::SatProduct
     satdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}}
     altmin::T
     flightdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}}
@@ -54,7 +54,7 @@ struct XMetadata{T} <: Intersection{T}
         atol::Real,
         lidarrange::Tuple{Real,Real},
         lidarprofile::NamedTuple,
-        sattype::Symbol,
+        satproduct::SatProduct,
         satdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
         altmin::Real,
         flightdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
@@ -64,7 +64,7 @@ struct XMetadata{T} <: Intersection{T}
     ) where T
         new{T}(maxtimediff, stepwidth, Xradius, expdist, atol,
             (top=T(lidarrange[1]), bottom=T(lidarrange[2])), lidarprofile,
-            sattype, satdates, altmin, flightdates, created, loadtime, attachments)
+            satproduct, satdates, altmin, flightdates, created, loadtime, attachments)
     end #constructor 1 XMetaData
 
     #* Unmodified internal constructor with named tuple for lidarrange
@@ -76,7 +76,7 @@ struct XMetadata{T} <: Intersection{T}
         atol::Real,
         lidarrange::NamedTuple{(:top,:bottom),Tuple{T,T}},
         lidarprofile::NamedTuple,
-        sattype::Symbol,
+        satproduct::SatProduct,
         satdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
         altmin::Real,
         flightdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
@@ -85,7 +85,7 @@ struct XMetadata{T} <: Intersection{T}
         attachments=nothing
     ) where T
         new{T}(maxtimediff, stepwidth, Xradius, expdist, atol, lidarrange, lidarprofile,
-            sattype, satdates, altmin, flightdates, created, loadtime, attachments)
+            satproduct, satdates, altmin, flightdates, created, loadtime, attachments)
     end #constructor 2 XMetaData
 end #struct XMetaData
 
@@ -102,7 +102,7 @@ XMetadata{T}(meta::XMetadata) where T = XMetadata{T}(
     (top = T(meta.lidarrange.top), bottom = T(meta.lidarrange.bottom)),
     (coarse = T.(meta.lidarprofile.coarse), fine = T.(meta.lidarprofile.fine),
         i = meta.lidarprofile.i),
-    meta.sattype,
+    meta.satproduct,
     meta.satdates,
     T(meta.altmin),
     meta.flightdates,
@@ -354,7 +354,7 @@ function XData{T}(
         "$(join(loadtime.periods[1:min(2,length(loadtime.periods))], ", ")) to",
         "\n▪ data\n▪ observations\n▪ accuracy\n▪ metadata")
     XData{T}(Xdata, observations, accuracy, XMetadata{T}(maxtimediff, stepwidth, Xradius,
-        expdist, atol, lidarrange, lidarprofile, sat.metadata.type, sat.metadata.date,
+        expdist, atol, lidarrange, lidarprofile, sat.metadata.product, sat.metadata.date,
         tracks.metadata.altmin, tracks.metadata.date, tc, loadtime, attachments))
 end #constructor 2 XData
 
@@ -414,7 +414,7 @@ all necessary data from the file names given in a vector of pairs with the follo
 
 Furthermore, the keyword arguments for `FlightSet`, `CloudSet`, and `SatSet` are passed on.
 
-- `sattype::Symbol=:undef`,
+- `satproduct::SatProduct=unknown`,
 - `altmin::Real=5000`
 - `delim::Union{Nothing,Char,String}=nothing`
 - `attachments::Vector{<:Pair{String,<:Any}}=Pair{String,Any}[]`
@@ -437,7 +437,7 @@ end
 #* Main constructor for `MeasuredData`
 function MeasuredData{T}(
     folders::Vector{<:Pair{String,<:Any}};
-    sattype::Symbol=:undef,
+    satproduct::SatProduct=unknown,
     altmin::Real=5000,
     delim::Union{Nothing,Char,String}=nothing,
     attachments::Vector{<:Pair{String,<:Any}}=Pair{String,Any}[]
@@ -457,7 +457,7 @@ function MeasuredData{T}(
     clouds = CloudSet{T}(folders["cloudtracks"]...; attachments = attachments["clouds"])
     sat = SatSet{T}(
         folders["sat"]...;
-        type = sattype,
+        type = satproduct,
         attachments = attachments["sat"]
     )
     # Instantiate
@@ -504,7 +504,7 @@ Furthermore, the keyword arguments for `FlightSet`, `CloudSet`, `SatSet`, and
 `XData` are passed on.
 
 - `savesecondsattype::Bool=false`
-- `sattype::Symbol=:unde`,
+- `satproduct::SatProduct=unknown`,
 - `altmin::Real=5000`
 - `delim::Union{Nothing,Char,String}=nothing`
 - `maxtimediff::Int=30`
@@ -534,7 +534,7 @@ end# unmodified constructor for Data
 function Data{T}(
     folders::Vector{<:Pair{String,<:Any}},
     savesecondsattype::Bool=false;
-    sattype::Symbol=:undef,
+    satproduct::SatProduct=unknown,
     altmin::Real=5000,
     delim::Union{Nothing,Char,String}=nothing,
     maxtimediff::Int=30,
@@ -550,7 +550,7 @@ function Data{T}(
 ) where T
 
     # Load data
-    tracks = MeasuredSet{T}(folders; sattype, altmin, delim, attachments)
+    tracks = MeasuredSet{T}(folders; satproduct, altmin, delim, attachments)
 
     # Process function arguments that need to be distributed to several structs
     folders = init_dict(folders, String[])

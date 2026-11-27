@@ -3,21 +3,9 @@
 function metadata(meta::SecondaryMetadata)
     expected = (
         start=DateTime(2012, 2, 5, 21, 16, 31, 602),
-        stop=DateTime(2012, 2, 6, 3, 5, 33, 437)#,
-        # latmin=Float32[-81.82188, -68.64167],
-        # latmax=Float32[78.177505, 81.821526],
-        # elonmin=Float32[0.09188683, 20.686209],
-        # elonmax=Float32[44.556667, 179.92279],
-        # wlonmin=Float32[-169.5283, -179.86685],
-        # wlonmax=Float32[-0.17311835, -170.95845]
+        stop=DateTime(2012, 2, 6, 3, 5, 33, 437)
     )
-    return meta.date.start == expected.start && meta.date.stop == expected.stop # &&
-#         all(isapprox.(meta..latmin[1:2], expected.latmin; atol=1e-6)) &&
-#         all(isapprox.(meta.granules.latmax[1:2], expected.latmax; atol=1e-6)) &&
-#         all(isapprox.(meta.granules.elonmin[1:2], expected.elonmin; atol=1e-6)) &&
-#         all(isapprox.(meta.granules.elonmax[1:2], expected.elonmax; atol=1e-6)) &&
-#         all(isapprox.(meta.granules.wlonmin[1:2], expected.wlonmin; atol=1e-6)) &&
-#         all(isapprox.(meta.granules.wlonmax[1:2], expected.wlonmax; atol=1e-6))
+    return meta.date.start == expected.start && meta.date.stop == expected.stop
 end
 
 
@@ -82,7 +70,7 @@ function xresults(
     obs::Vector{Bool}=[true, true, true],
     approx::Union{Bool,Int}=true
 ) where T
-    atmos_state = intersections.metadata.sattype == :CLay ?
+    atmos_state = intersections.metadata.satproduct == clay ?
                   [ci, invalid, invalid, invalid] : [ci, clear, clear, clear]
     data = primary isa FlightSet ? DataFrame(
         id=["V-42-1", "V-42-2", "V-42-3", "V-43-1"],

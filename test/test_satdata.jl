@@ -232,46 +232,46 @@ end
         end
         @testset "extract timespan" begin
             # Test loading of observational data from granules
-            @test TrackMatcher.find_timespan(sat_cpro, (file=2, time=1015)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=2, timeindex=1015)) == DataFrame(
                 time=[1000:1030], file=[2]
             )
-            @test TrackMatcher.find_timespan(sat_cpro, (file=1, time=4220)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=1, timeindex=4220)) == DataFrame(
                 time=[4205:4224, 1:11], file=[1, 2]
             )
-            @test TrackMatcher.find_timespan(sat_cpro, (file=2, time=3)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=2, timeindex=3)) == DataFrame(
                 time=[4212:4224, 1:18], file=[1, 2]
             )
             # Window ends exactly at a granule boundary: no additional granule required
-            @test TrackMatcher.find_timespan(sat_cpro, (file=2, time=16)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=2, timeindex=16)) == DataFrame(
                 time=[1:31], file=[2]
             )
-            @test TrackMatcher.find_timespan(sat_cpro, (file=1, time=4209)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=1, timeindex=4209)) == DataFrame(
                 time=[4194:4224], file=[1]
             )
             # Window overshoots a granule boundary by exactly one sample
-            @test TrackMatcher.find_timespan(sat_cpro, (file=2, time=15)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=2, timeindex=15)) == DataFrame(
                 time=[4224:4224, 1:30], file=[1, 2]
             )
-            @test TrackMatcher.find_timespan(sat_cpro, (file=1, time=4210)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=1, timeindex=4210)) == DataFrame(
                 time=[4195:4224, 1:1], file=[1, 2]
             )
             # Overshoot by one sample at the edges of the data set
-            @test TrackMatcher.find_timespan(sat_cpro, (file=1, time=15)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=1, timeindex=15)) == DataFrame(
                 time=[1:30], file=[1]
             )
-            @test TrackMatcher.find_timespan(sat_cpro, (file=7, time=4210)) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=7, timeindex=4210)) == DataFrame(
                 time=[4195:4224], file=[7]
             )
             # Window size is always 2 * dataspan + 1 away from the data set edges
-            for (file, time) in ((2, 14), (2, 15), (2, 16), (1, 4209), (1, 4210), (1, 4211))
-                span = TrackMatcher.find_timespan(sat_cpro, (; file, time))
+            for (file, timeindex) in ((2, 14), (2, 15), (2, 16), (1, 4209), (1, 4210), (1, 4211))
+                span = TrackMatcher.find_timespan(sat_cpro, (; file, timeindex))
                 @test sum(length, span.time) == 31
             end
-            @test TrackMatcher.find_timespan(sat_cpro, (file=3, time=3), 10_000) ==  DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=3, timeindex=3), 10_000) ==  DataFrame(
                 time=[1:4224, 1:3728, 1:4224, 1:3744, 1:2035],
                 file=[1, 2, 3, 4, 5]
             )
-            @test TrackMatcher.find_timespan(sat_cpro, (file=6, time=3), 10_000) == DataFrame(
+            @test TrackMatcher.find_timespan(sat_cpro, (file=6, timeindex=3), 10_000) == DataFrame(
                 time=[2195:4224, 1:3744, 1:4224, 1:3728, 1:4224], file=[3, 4, 5, 6, 7]
             )
         end

@@ -23,6 +23,9 @@
 
 ### Changed
 
+- Rename `sattype` kwarg in `MeasuredData` and `Data` to `satproduct` to align with revised 
+  nomenclature ([#111])
+- Allow partial overlap of flight and satellite data in matching routines ([#111])
 - Refactor satellite metadata to use `StructArray` instead of `DataFrame` and for `SatData` to
   have a dedicated `SatMetadata`. Fields in `SecondaryMetadata` are refined to hold set
   information only. ([#111])
@@ -80,6 +83,7 @@
 
 ### Fixed
 
+- Allow an additional window of `maxtimediff` minutes in the satellite data in `findoverlap` ([#111])
 - Remove type piracy for `abs(::Dates.CompoundPeriod)` and rename function to internal function
   `absperiod(::Dates.CompoundPeriod)` ([#72])
 - Fix the constructor of `Data` and `DataSet`, where previously `DataFrames` was mistyped

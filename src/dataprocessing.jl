@@ -100,6 +100,7 @@ end #function addX!
         sat::SatSet,
         Xp::Tuple{T,T},
         Xs::Tuple{T,T},
+        obsindex::@NamedTuple{file::Int,timeindex::Int},
         counter::Int,
         id::String,
         dx::T,
@@ -141,7 +142,7 @@ function add_intersections!(
     sat::SatSet,
     Xp::Tuple{T,T},
     Xs::Tuple{T,T},
-    obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+    obsindex::@NamedTuple{file::Int,timeindex::Int},
     counter::Int,
     id::String,
     dx::T,
@@ -162,9 +163,9 @@ function add_intersections!(
     # Extract the DataFrame rows of the sat/flight data near the intersection
     Xprim, ift = get_flightdata(track, Xp, primspan, saveobs)
     alt = ift == 0 ? NaN : Xprim.alt[ift]
-    cpro, clay, atmos, ist = get_satdata(sat, obsindex, secspan, tms, alt, altmin,
+    cprodata, claydata, atmos, ist = get_satdata(sat, obsindex, secspan, tms, alt, altmin,
         trackID, lidarprofile, lidarrange, saveobs, savesecondsattype, T)
-    Xsat = contains(string(sat.metadata.type), "CPro") ? cpro : clay
+    Xsat = sat.metadata.product == cpro ? cprodata : claydata
     # Calculate accuracies (unless data is not saved, i.e. savedir = false)
     fxmeas, ftmeas, sxmeas, stmeas = (ift == 0 || ist == 0) ?
         (T(0), Dates.CompoundPeriod(), T(0), Dates.CompoundPeriod()) :
@@ -181,7 +182,7 @@ function add_intersections!(
     end
     # Save intersection data
     addX!(Xdata, observations, accuracy, counter, Xp, id, dx, dt, Xradius, Xprim,
-        cpro, clay, tmf, tms, atmos, fxmeas, ftmeas, sxmeas, stmeas, alt)
+        cprodata, claydata, tmf, tms, atmos, fxmeas, ftmeas, sxmeas, stmeas, alt)
 end #function add_intersections!
 
 
@@ -232,7 +233,7 @@ function add_intersections!(
   sat::SatSet{T},
   Xp::Tuple{T,T},
   Xs::Tuple{T,T},
-  obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+  obsindex::@NamedTuple{file::Int,timeindex::Int},
   counter::Int,
   id::String,
   dx::T,
@@ -252,9 +253,9 @@ function add_intersections!(
     NA = T(NaN) # set precision of NaNs according to Float
     #¡ Don't save additional cloud data near intersections at the moment!
     Xcloud, ift = CloudTrack{T}(), 0
-    cpro, clay, atmos, ist = get_satdata(sat, obsindex, secspan, tms, NA, altmin,
+    cprodata, claydata, atmos, ist = get_satdata(sat, obsindex, secspan, tms, NA, altmin,
         trackID, lidarprofile, lidarrange, saveobs, savesecondsattype, T)
-    Xsat = contains(string(sat.metadata.type), "CPro") ? cpro : clay
+    Xsat = sat.metadata.product == cpro ? cprodata : claydata
     # Calculate accuracies (unless data is not saved, i.e. savedir = false)
     fxmeas, ftmeas, sxmeas, stmeas = (ift == 0 || ist == 0) ?
         (NA, Dates.CompoundPeriod(), NA, Dates.CompoundPeriod()) :
@@ -270,7 +271,7 @@ function add_intersections!(
     # end
     # Save intersection data
     addX!(Xdata, observations, accuracy, counter, Xp, id, dx, dt, Xradius, Xcloud,
-        cpro, clay, tmf, tms, atmos, fxmeas, ftmeas, sxmeas, stmeas, NA)
+        cprodata, claydata, tmf, tms, atmos, fxmeas, ftmeas, sxmeas, stmeas, NA)
 end #function add_intersections!
 
 
@@ -279,7 +280,7 @@ end #function add_intersections!
 """
     find_timespan(
         sat::SatSet,
-        obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+        obsindex::@NamedTuple{file::Int,timeindex::Int},
         dataspan::Int=15
     ) -> DataFrame, Vector{Int}
 
@@ -292,11 +293,11 @@ The `sat` data may be smaller than the `dataspan` at the edges of the `sat` `Dat
 """
 function find_timespan(
     sat::SatSet,
-    obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+    obsindex::@NamedTuple{file::Int,timeindex::Int},
     dataspan::Int=15
 )
     # Initialise span starting from the given index in the current file
-    irow, ifile, ispan = obsindex.time, obsindex.file, dataspan
+    irow, ifile, ispan = obsindex.timeindex, obsindex.file, dataspan
     nstart, nstop, nfile = [max(1, irow - ispan)], [min(length(sat.granules.time[ifile]), irow + ispan)], [ifile]
 
     # Find file and time indices in granules prior to the intersection
@@ -312,7 +313,7 @@ function find_timespan(
     end
 
     # Reset row and file indices and dataspan
-    irow, ifile, ispan = obsindex.time, obsindex.file, dataspan
+    irow, ifile, ispan = obsindex.timeindex, obsindex.file, dataspan
     len = length(sat.granules.time[ifile])
     ispan -= len - irow + 1
 
@@ -375,7 +376,7 @@ end #function get_flightdata
 """
     get_satdata(
         sat::SatSet,
-        obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+        obsindex::@NamedTuple{file::Int,timeindex::Int},
         timespan::Int,
         tms::DateTime,
         trackalt::Union{Missing,Real},
@@ -401,7 +402,7 @@ as defined by `Float`.
 """
 function get_satdata(
     sat::SatSet,
-    obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+    obsindex::@NamedTuple{file::Int,timeindex::Int},
     timespan::Int,
     tms::DateTime,
     trackalt::Union{Missing,Real},
@@ -418,18 +419,21 @@ function get_satdata(
         return CPro{Float}(), CLay{Float}(), missing, 0
     # Retrieve DataFrame at Intersection ± maxtimediff time steps
     obsindex = find_timespan(sat, obsindex, timespan)
-    ifile = sat.metadata.granules.root[obsindex.file]
-    primfiles = joinpath.(getindex.(Ref(sat.metadata.roots), ifile), sat.metadata.granules.file[obsindex.file])
-    secfiles = if contains(string(sat.metadata.type), "CPro") && savesecondtype
+    # Locate the granule files from the root ids and file names in the granule metadata
+    granulemeta = sat.granules.metadata[obsindex.file]
+    primfiles = [joinpath(sat.metadata.roots[meta.root], meta.file) for meta in granulemeta]
+    product = sat.metadata.product
+    secfiles = if product == cpro && savesecondtype
         replace.(primfiles, "CPro" => "CLay")
-    elseif contains(string(sat.metadata.type), "CLay") && savesecondtype
+    elseif product == clay && savesecondtype
         replace.(primfiles, "CLay" => "CPro")
     else
         String[]
     end
 
     # Get CPro/CLay data from near the intersection
-    clay = if contains(string(sat.metadata.type), "CLay")
+    # (local names must differ from the SatProduct enum instances cpro and clay)
+    claydata = if product == clay
         CLay{Float}(primfiles, obsindex.time, lidarrange, altmin, saveobs)
     else
         try CLay{Float}(secfiles, obsindex.time, lidarrange, altmin)
@@ -439,7 +443,7 @@ function get_satdata(
             CLay{Float}()
         end
     end
-    cpro = if contains(string(sat.metadata.type), "CPro")
+    cprodata = if product == cpro
         CPro{Float}(primfiles, obsindex.time, lidarprofile, saveobs)
     else
         try CPro{Float}(secfiles, obsindex.time, lidarprofile, saveobs)
@@ -451,15 +455,15 @@ function get_satdata(
     end
 
     # Get meteorological conditions at the intersection
-    ts = !isempty(cpro.time) ?
-        argmin(abs.(cpro.time .- tms)) : argmin(abs.(clay.time .- tms))
-    atmos = if contains(string(sat.metadata.type), "CPro")
-        atmosphericinfo(cpro, lidarprofile.fine, ts, trackalt, trackID)
+    ts = !isempty(cprodata.time) ?
+        argmin(abs.(cprodata.time .- tms)) : argmin(abs.(claydata.time .- tms))
+    atmos = if product == cpro
+        atmosphericinfo(cprodata, lidarprofile.fine, ts, trackalt, trackID)
     else
-        atmosphericinfo(clay, ts, trackalt, trackID)
+        atmosphericinfo(claydata, ts, trackalt, trackID)
     end
     # Return observations
-    return cpro, clay, atmos, ts
+    return cprodata, claydata, atmos, ts
 end #function get_satdata
 
 
@@ -519,10 +523,13 @@ function interpolate_time(
     # Get interpolated time
     ti = round(time[index[1]] + Dates.Millisecond(round(dx/d*dt.value)), Dates.Second)
     # Find file and row index of closest point to intersection
-    i0 = fileindex[1] - 1 + findfirst(sat.metadata.granules.tstart[fileindex] .≤ ti .≤ sat.metadata.granules.tstop[fileindex])
+    i0 = fileindex[1] - 1 + findfirst(
+        [meta.date.start for meta in sat.granules.metadata[fileindex]] .≤ ti .≤
+        [meta.date.stop for meta in sat.granules.metadata[fileindex]]
+    )
     t0 = index[1] - sum(length(g.time) for g in sat.granules[fileindex[1]:i0-1]; init=0)
     # Return interpolated time and indices of closest point
-    return ti, (file = i0, time = t0)
+    return ti, (file = i0, timeindex = t0)
 end #function interpolate_time
 
 

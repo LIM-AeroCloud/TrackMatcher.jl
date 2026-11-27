@@ -9,8 +9,6 @@ cpro_src = joinpath(@__DIR__, "data", "caliop", "CPro")
 clay_src = joinpath(@__DIR__, "data", "caliop", "CLay")
 sat_cpro = SatSet(cpro_src, type=cpro)
 sat_clay = SatSet(clay_src, type=clay)
-sat_clay.granules
-sat_cpro.granules
 
 timeindex = [2035:2065]
 lidarprofile = TrackMatcher.get_lidarheights((15_000, -Inf), Float32)
