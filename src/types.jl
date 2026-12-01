@@ -12,7 +12,8 @@ abstract type SecondaryTrack{T<:AbstractFloat} <: SecondarySet{T} end
 abstract type SatTrack{T<:AbstractFloat} <: SecondaryTrack{T} end
 abstract type ObservationSet{T<:AbstractFloat} <: MeasuredSet{T} end
 abstract type ComputedSet{T<:AbstractFloat} <: DataSet{T} end
-abstract type Intersection{T<:AbstractFloat} <: ComputedSet{T} end
+abstract type IntersectionSet{T<:AbstractFloat} <: ComputedSet{T} end
+abstract type Intersection{T<:AbstractFloat} <: IntersectionSet{T} end
 
 
 ## Define Enums for aerosol and cloud classification

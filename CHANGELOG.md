@@ -20,10 +20,12 @@
   - Set `i.f.h30m` to `1` instead of `0` for a chosen height range below 8.3km to allow the calculation
     of all fine-grained levels instead of throwing an error
   - Add error handling to `get_lidarcolumn` to throw a descriptive error for wrong user input
+- Add deprecation warning that Julia versions < 1.10 will no longer be supported in TrackMatcher 
+  version 0.7
 
 ### Changed
 
-- Rename `sattype` kwarg in `MeasuredData` and `Data` to `satproduct` to align with revised 
+- Rename `sattype` kwarg in `MeasuredData` and `Data` to `satproduct` to align with revised
   nomenclature ([#111])
 - Allow partial overlap of flight and satellite data in matching routines ([#111])
 - Refactor satellite metadata to use `StructArray` instead of `DataFrame` and for `SatData` to
@@ -53,6 +55,18 @@
   - Rename `dbID` in `FlightData` to `id` and `flightID` to `flight_num` for more consistency
     in the naming scheme and memory usage ([#58])
 - Refine the `XData` struct and the calculation of intersection points ([#51], [#58])
+- Refactor intersection data to use `StructArray`s instead of `DataFrame`s ([#111]):
+  - Rename the intersection container `XData` to `XSet` and store the intersection `data`,
+    `observations`, and `accuracy` as `StructArray`s of the new row types `XData`, `XObservation`,
+    and `XAccuracy`
+  - Extend the type tree: `IntersectionSet` (abstract) is the only subtype of `ComputedSet` and
+    the supertype of `XSet`, `XMetadata`, and the abstract row type `Intersection`; `IntersectionSet`
+    replaces `Intersection` as alias constructor for `XSet`
+  - Replace `XData(tracks, sat, ...)` and `Intersection(tracks, sat, ...)` constructors with
+    `IntersectionSet` and `XSet`
+  - Remove the `DataFrame` validation machinery (`checkcols!` and helper functions) and
+    `convert_floats!`
+  - Add a scalar method of `checklimits`
 - Improve root finding algorithm explicitly passing the derivative to the root finding algorithm
   from _IntervalRootFinding_ and adapt to the latest changes in _IntervalRootFinding_ ([#101])
 - Refine file handling and save root paths and file paths/names separately ([#58])
@@ -74,6 +88,10 @@
 
 ### Removed
 
+- **BREAKING:** Remove `XData(tracks::PrimarySet, sat::SatSet, ...)` and `Intersection(tracks::PrimarySet, sat::SatSet, ...)`
+  constructor methods for creating intersection sets. Use `IntersectionSet` or `XSet` instead ([#111]).
+- Remove unused `DataFrame` method from `copy_for_promotion` in `src/conversions.jl` ([#111])
+  (never executed in test coverage; DataFrames are only used for input parsing, not type promotion)
 - Remove `abs` method for `Dates.CompoundPeriod` (see Fixed, [#72])
 - Remove MATLAB dependency ([#51])
 - Ignore Manifest.toml, this should be auto-generated on each system
@@ -83,6 +101,7 @@
 
 ### Fixed
 
+- Update Julia compatibility requirement to `>= 1.6`
 - Allow an additional window of `maxtimediff` minutes in the satellite data in `findoverlap` ([#111])
 - Remove type piracy for `abs(::Dates.CompoundPeriod)` and rename function to internal function
   `absperiod(::Dates.CompoundPeriod)` ([#72])

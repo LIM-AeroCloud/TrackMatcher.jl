@@ -10,21 +10,21 @@ absperiod(dt::Dates.CompoundPeriod)::Dates.CompoundPeriod = dt > Dates.CompoundP
 
 """
     addX!(
-        Xdata::DataFrame,
-        observations::DataFrame,
-        accuracy::DataFrame,
+        Xdata::StructArray{XData{T}},
+        observations::StructArray{XObservation{T}},
+        accuracy::StructArray{XAccuracy{T}},
         counter::Int,
         Xp::Tuple{T,T},
         id::String,
         dx::T,
         dt::Dates.CompoundPeriod,
         Xradius::Real,
-        Xprim::FlightData{T},
-        cpro::CPro,
-        clay::CLay,
+        Xprim::PrimaryTrack{T},
+        cpro::CPro{T},
+        clay::CLay{T},
         tmf::DateTime,
         tms::DateTime,
-        atmos::Union{Missing,Symbol},
+        atmos::Enum{UInt16},
         fxmeas::AbstractFloat,
         ftmeas::Dates.CompoundPeriod,
         sxmeas::AbstractFloat,
@@ -32,16 +32,16 @@ absperiod(dt::Dates.CompoundPeriod)::Dates.CompoundPeriod = dt > Dates.CompoundP
         alt::Union{Missing,Real}
     ) where T
 
-Append DataFrames `Xdata`, `observations`, and `accuracy` by data `Xp`, `id`,
+Append StructArrays `Xdata`, `observations`, and `accuracy` by data `Xp`, `id`,
 `dx`, `dt`, `Xprim`, `cpro`, `clay`, `tmf`, `tms`, `atmos`, `fxmeas`,
 `ftmeas`, `sxmeas`, `stmeas`, and `alt`. If an intersection already exists within
 `Xradius` in `Xdata`, use the more accurate intersection with the lowest
 `accuracy.intersection`. Increase the `counter` for new entries.
 """
 function addX!(
-    Xdata::DataFrame,
-    observations::DataFrame,
-    accuracy::DataFrame,
+    Xdata::StructArray{XData{T}},
+    observations::StructArray{XObservation{T}},
+    accuracy::StructArray{XAccuracy{T}},
     counter::Int,
     Xp::Tuple{T,T},
     id::String,
@@ -62,7 +62,7 @@ function addX!(
 ) where T
 
   # Loop over previously found intersections
-  for i = 1:size(Xdata, 1)
+  for i in eachindex(Xdata)
         # Use most accurate intersection, when duplicates are found within Xradius
         # or intersection with least decay between overpass times for equal accuracies
         if dist.haversine(Xp, (Xdata.lat[i], Xdata.lon[i]), earthradius(Xp[1])) ≤ Xradius
@@ -70,22 +70,19 @@ function addX!(
             # previous intersection equally accurate, but smaller delay time:
             (dx == accuracy.intersection[i] && absperiod(dt) > absperiod(Xdata.tdiff[i])) && return counter
 
-            # Save more accurate duplicate
-            Xdata[i, 2:end] = (lat = Xp[1], lon = Xp[2], alt = alt,
-                tdiff = dt, tprim = tmf, tsec = tms, atmos_state = atmos)
-            observations[i, 2:end] = (primary = Xprim, CPro = cpro, CLay = clay)
-            accuracy[i, 2:end] = (intersection = dx, primdist = fxmeas,
-                secdist = sxmeas, primtime = ftmeas, sectime = stmeas)
+            # Save more accurate duplicate (keeping the id of the first find)
+            previd = Xdata.id[i]
+            Xdata[i] = XData{T}(previd, Xp[1], Xp[2], alt, dt, tmf, tms, atmos)
+            observations[i] = XObservation{T}(previd, Xprim, cpro, clay)
+            accuracy[i] = XAccuracy{T}(previd, dx, fxmeas, sxmeas, ftmeas, stmeas)
             return counter
         end # duplicate condition based on accuracy
     end #loop over already found intersection
     # Save new intersections that are not identified as duplicates and increase counter
     counter += 1
-    push!(Xdata, (id = id, lat = Xp[1], lon = Xp[2], alt = alt,
-        tdiff = dt, tprim = tmf, tsec = tms, atmos_state = atmos))
-    push!(observations, (id = id, primary = Xprim, CPro = cpro, CLay = clay))
-    push!(accuracy, (id = id, intersection = dx, primdist = fxmeas,
-        secdist = sxmeas, primtime = ftmeas, sectime = stmeas))
+    push!(Xdata, XData{T}(id, Xp[1], Xp[2], alt, dt, tmf, tms, atmos))
+    push!(observations, XObservation{T}(id, Xprim, cpro, clay))
+    push!(accuracy, XAccuracy{T}(id, dx, fxmeas, sxmeas, ftmeas, stmeas))
 
     return counter
 end #function addX!
@@ -93,9 +90,9 @@ end #function addX!
 
 """
     function add_intersections!(
-        Xdata::DataFrame,
-        observations::DataFrame,
-        accuracy::DataFrame,
+        Xdata::StructArray{XData{T}},
+        observations::StructArray{XObservation{T}},
+        accuracy::StructArray{XAccuracy{T}},
         track::FlightTrack,
         sat::SatSet,
         Xp::Tuple{T,T},
@@ -119,7 +116,7 @@ end #function addX!
         savesecondsattype::Bool
     ) where T<:AbstractFloat
 
-Add intersection data to the DataFrames `Xdata`, `observations`, and `accuracy` using
+Add intersection data to the StructArrays `Xdata`, `observations`, and `accuracy` using
 the coordinates calculated from the primary (`Xp`) and secondary (`Xs`) track, the
 primary flight `track` data, and the secondary `sat` track data. Each intersection
 is identified by the `id`. New intersections or duplicates are identified according
@@ -135,9 +132,9 @@ For new intersections, the counter is increased by 1, for duplicates the most ac
 calculation is saved.
 """
 function add_intersections!(
-    Xdata::DataFrame,
-    observations::DataFrame,
-    accuracy::DataFrame,
+    Xdata::StructArray{XData{T}},
+    observations::StructArray{XObservation{T}},
+    accuracy::StructArray{XAccuracy{T}},
     track::FlightTrack,
     sat::SatSet,
     Xp::Tuple{T,T},
@@ -160,7 +157,7 @@ function add_intersections!(
     saveobs::Bool,
     savesecondsattype::Bool
 ) where T<:AbstractFloat
-    # Extract the DataFrame rows of the sat/flight data near the intersection
+    # Extract the track data near the intersection
     Xprim, ift = get_flightdata(track, Xp, primspan, saveobs)
     alt = ift == 0 ? NaN : Xprim.alt[ift]
     cprodata, claydata, atmos, ist = get_satdata(sat, obsindex, secspan, tms, alt, altmin,
@@ -188,9 +185,9 @@ end #function add_intersections!
 
 """
     function add_intersections!(
-        Xdata::DataFrame,
-        observations::DataFrame,
-        accuracy::DataFrame,
+        Xdata::StructArray{XData{T}},
+        observations::StructArray{XObservation{T}},
+        accuracy::StructArray{XAccuracy{T}},
         sat::SatData,
         Xf::Tuple{T,T},
         Xs::Tuple{T,T},
@@ -211,7 +208,7 @@ end #function add_intersections!
         savesecondsattype::Bool
     ) where T<:AbstractFloat
 
-Add intersection data to the DataFrames `Xdata`, `observations`, and `accuracy` using
+Add intersection data to the StructArrays `Xdata`, `observations`, and `accuracy` using
 the coordinates calculated from the primary (`Xf`) and secondary (`Xs`) track, the
 primary cloud `track` data, and the secondary `sat` track data. Each intersection
 is identified by the `id`. New intersections or duplicates are identified according
@@ -227,9 +224,9 @@ For new intersections, the counter is increased by 1, for duplicates the most ac
 calculation is saved.
 """
 function add_intersections!(
-  Xdata::DataFrame,
-  observations::DataFrame,
-  accuracy::DataFrame,
+  Xdata::StructArray{XData{T}},
+  observations::StructArray{XObservation{T}},
+  accuracy::StructArray{XAccuracy{T}},
   sat::SatSet{T},
   Xp::Tuple{T,T},
   Xs::Tuple{T,T},

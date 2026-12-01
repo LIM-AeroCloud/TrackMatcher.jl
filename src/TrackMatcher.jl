@@ -31,8 +31,12 @@ DataSet──Data
 │   ├─APro
 │   └─ALay
 └─ComputedSet
-      └─Intersection──XData
-        └─XMetadata
+  └─IntersectionSet──XSet
+    ├─XMetadata
+    └─Intersection
+      ├─XData
+      ├─XObservation
+      └─XAccuracy
 ```
 
 ## Exported structs
@@ -178,25 +182,47 @@ DataSet──Data
 
 ### ComputedSet
 
-- abstract type for data of computed intersections
+- abstract type for computed data
 
 
-### Intersection
+### IntersectionSet
 
 - abstract type for data of calculated intersections and related observations for
   specified sets of primary and secondary trajectories
-- alias constructor for `XData`
+- alias constructor for `XSet`
 
 
-### XData
+### XSet
 
-- concrete type holding calculated intersections and related observations for
-  specified sets of primary and secondary trajectories
+- concrete type holding calculated intersections, related observations, and accuracies for
+  specified sets of primary and secondary trajectories as `StructArray`s of
+  `XData`, `XObservation`, and `XAccuracy`
 
 
 ### XMetadata
 
 - concrete type for intersection metadata
+
+
+### Intersection
+
+- abstract type for the data of individual intersections (rows in `XSet`)
+
+
+### XData
+
+- concrete type holding the location, time, and atmospheric conditions of a single intersection
+
+
+### XObservation
+
+- concrete type holding the track data of the primary and secondary trajectories in the
+  vicinity of a single intersection
+
+
+### XAccuracy
+
+- concrete type holding accuracy measures of a single intersection
 """
 module TrackMatcher
 
@@ -233,6 +259,17 @@ logg.global_logger(logger)
 # Disable progress bars in test runs or when explicitly requested.
 progress_enabled() = haskey(ENV, "TRACKMATCHER_PROGRESS") ? ENV["TRACKMATCHER_PROGRESS"] == "true" : true
 
+# Check Julia version and issue deprecation warning
+if VERSION < v"1.10"
+    @warn """
+    Support for Julia < 1.10 is deprecated and will be removed in TrackMatcher version 0.7.
+    
+    Current Julia version: $(VERSION)
+    Minimum required version after TrackMatcher 0.7: Julia 1.10
+    
+    Please upgrade Julia to ensure compatibility with future versions.
+    """ once=true maxlog=1
+end
 
 ## Define time zones for FlightAware online data
 zonedict = Dict{String,tz.TimeZone}(
@@ -245,7 +282,7 @@ zonedict = Dict{String,tz.TimeZone}(
 export DataSet, Data, MeasuredSet, MeasuredData, ComputedSet, PrimarySet, SecondarySet,
        ObservationSet, FlightSet, CloudSet, SatSet, PrimaryTrack, SecondaryTrack,
        FlightTrack, CloudTrack, SatTrack, FlightData, CloudData, SatData,
-       CLay, CPro, Intersection, XData, #APro, ALay,
+       CLay, CPro, IntersectionSet, XSet, Intersection, XData, XObservation, XAccuracy, #APro, ALay,
        FlightMetadata, CloudMetadata, PrimaryMetadata, SecondaryMetadata, XMetadata,
        AerosolType, CloudType, SkyCondition, invalid, clear, cloud, aerosol, stratospheric,
        surface, subsurface, no_signal, undetermined, marine, dust, polluted, remote, polluted_dust,
@@ -263,8 +300,8 @@ include("sattypes.jl")        # concrete types/constructors for secondary sat tr
 include("satdata.jl")         # helper functions for import of satellite data
 include("datachecks.jl")      # helper functions for data checks
 include("conversions.jl")     # helper functions for time/unit conversions
-include("outputtypes.jl")     # concrete types/constructors for intersections and combined datasets
 include("observations.jl")    # concrete types/constructors for satellite observations
+include("outputtypes.jl")     # concrete types/constructors for intersections and combined datasets
 include("match.jl")           # functions related to finding track intersections
 include("dataprocessing.jl")  # helper functions for data processing
 include("lidar.jl")           # functions related to processing CALIOP lidar data

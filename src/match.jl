@@ -20,7 +20,7 @@
         savedir::Union{String,Bool},
         savesecondsattype::Bool,
         Float::DataType=Float32
-    ) -> Tuple{DataFrame,DataFrame,DataFrame}
+    ) -> Tuple{StructArray{XData},StructArray{XObservation},StructArray{XAccuracy}}
 
 Using the interpolated flight or cloud `primtracks` and satellite `sectracks`,
 add new spatial and temporal coordinates of all intersections of the current primary
@@ -28,11 +28,11 @@ track with the satellite secondary track to `Xdata`, if the overpass of the airc
 and the satellite at the intersection is within `maxtimediff` minutes and above `altmin`
  in meters.
 Additionally, save the measured flight/cloud `track` and `sat` track data near the intersection
-(±`primspan`/±`secspan` datapoints of the intersection) in a `observations` DataFrame
-and information about the `accuracy` in another DataFrame.
+(±`primspan`/±`secspan` datapoints of the intersection) in an `observations` StructArray
+and information about the `accuracy` in another StructArray.
 
 When `savesecondsattype` is set to `true`, the additional satellite data type not
-used to derive the intersections from the `SatData` is stored as well in `Intersection`.
+used to derive the intersections from the `SatData` is stored as well in `XSet`.
 Satellite column data is stored over the `lidarrange` as defined by the `lidarprofile`.
 
 The algorithm finds intersections, by finding roots of a distance function
@@ -45,7 +45,7 @@ unless the distance to the nearest measured track point exceeds the maximum
 
 All floating point numbers are saved with single precision unless otherwise
 specified by `Float`. The `dataset` and `trackID` identifiers are used for
-the identification of associated data in the different dataframes of `Intersection`
+the identification of associated data in the different StructArrays of `XSet`
 and as flags in error messages.
 """
 function find_intersections(
@@ -68,13 +68,10 @@ function find_intersections(
     savesecondsattype::Bool,
     Float::DataType=Float32
 )
-    # Initialise DataFrames for current flight
-    Xdata = DataFrame(id=String[], lat=Float[], lon=Float[],
-        alt=Union{Missing,Float}[], tdiff=Dates.CompoundPeriod[], tprim = DateTime[],
-        tsec = DateTime[], atmos_state = Enum{UInt16}[])
-    observations = DataFrame(id=String[], primary=PrimaryTrack[], CPro=CPro[], CLay=CLay[])
-    accuracy = DataFrame(id=String[], intersection=Float[], primdist=Float[],
-        secdist=Float[], primtime=Dates.CompoundPeriod[], sectime=Dates.CompoundPeriod[])
+    # Initialise StructArrays for current flight
+    Xdata = StructArray{XData{Float}}(undef, 0)
+    observations = StructArray{XObservation{Float}}(undef, 0)
+    accuracy = StructArray{XAccuracy{Float}}(undef, 0)
     counter = 1 # for intersections within the same flight used in the id
 
      # Loop over sat and flight tracks
@@ -84,7 +81,7 @@ function find_intersections(
         # Find intersection coordinates
         Xp, Xs = findXcoords(pt, st, stepwidth, track.metadata.use_lon, Float)
         for i = 1:length(Xp)
-        # Get precision of Intersection
+        # Get precision of intersections
         dx = dist.haversine(Xp[i], Xs[i], earthradius(Xp[i][1])) |> Float
         # Determine time difference between aircraf/satellite at intersection
         # Use only the current flight segment for the time interpolation

@@ -130,8 +130,9 @@ Finding intersections in the trajectories of the flight and satellite data
 --------------------------------------------------------------------------
 
 Intersections and corresponding accuracies and observation data in the vicinity 
-of the intersection are stored in the `XData` struct. Alternatively, an `Intersection`
-constructor can be used for the construction of `XData`.
+of the intersection are stored in the `XSet` struct as `StructArray`s of the row types
+`XData`, `XObservation`, and `XAccuracy`. Alternatively, an `IntersectionSet`
+constructor can be used for the construction of `XSet`.
 
 A convenience constructor exists for automatic calculation of the intersections 
 from the `FlightSet` and `SatSet` with parameters controlling these calculations. 
@@ -141,10 +142,10 @@ or only the specified main type.
 __For this feature to work, folder and file names of `Clay`/`CPro` data must be identical__
 __except for the keywords `CLay`/`CPro` swapped.__
 
-Find intersections by instatiating the `Intersection` struct with:
+Find intersections by instatiating the `XSet` struct with:
 
 ```julia
-Intersection{T}(
+XSet{T}(
     tracks::PrimarySet,
     sat::SatSet,
     savesecondsattype::Bool=false;
@@ -180,9 +181,9 @@ Intersection{T}(
 - `savedir::Union{String,Bool}="abs"`: options to save absolute (`"abs"`) or relative
   (`"rel"`) folder paths in the `metadata` of  `FlightData` or `SatSet`. When `savedir`
   is set to an empty string (`""`) or `false`, folder strings are save as given in
-  the constructor. When set to an empty string or `false` in the `Intersection` constructor,
-  no observations are saved in `Intersection`.
-- `attachments=nothing`: any data or comments that can be attached to the metadata of `Intersection`
+  the constructor. When set to an empty string or `false` in the `XSet` constructor,
+  no observations are saved in `XSet`.
+- `attachments=nothing`: any data or comments that can be attached to the metadata of `XSet`
 
 [CI-img]: https://github.com/LIM-AeroCloud/TrackMatcher.jl/actions/workflows/CI.yml/badge.svg?branch=dev
 [CI-url]: https://github.com/LIM-AeroCloud/TrackMatcher.jl/actions/workflows/CI.yml?query=branch:dev

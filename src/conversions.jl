@@ -9,47 +9,12 @@ Create a distinct copy of mutable state so promotion constructors do not share
 containers with the original object.
 """
 copy_for_promotion(x) = x
-copy_for_promotion(x::DataFrame) = deepcopy(x)
 copy_for_promotion(x::AbstractDict) = deepcopy(x)
 copy_for_promotion(x::NamedTuple) = map(copy_for_promotion, x)
 copy_for_promotion(x::Tuple) = map(copy_for_promotion, x)
 copy_for_promotion(x::AbstractArray{<:AbstractArray}) = [copy_for_promotion(v) for v in x]
 copy_for_promotion(x::AbstractArray) = copy(x)
 copy_for_promotion(x::AbstractSet) = copy(x)
-
-"""
-    convert_floats!(data::DataFrame, T::Type{<:AbstractFloat}=Float32) -> DataFrame
-
-Transform all columns of Type `<:Union{Missing,AbstractFloat}` or `<:Vector{<:Union{Missing,AbstractFloat}}`
-to the precision of type `T`. Returns the modified `data` DataFrame for piping.
-
-Ensures output columns have type `Union{Missing, T}` only when missing values are present.
-"""
-function convert_floats!(data::DataFrame, T::Type{<:AbstractFloat}=Float32)::DataFrame
-    for (i, col) in enumerate(eachcol(data))
-        if eltype(col) <: Union{Missing, AbstractFloat}
-            if any(ismissing, col)
-                # Explicitly cast to Union{Missing, T} when missings are present
-                data[!, i] = Vector{Union{Missing,T}}(df.passmissing(T).(col))
-            else
-                data[!, i] = Vector{T}(T.(col))
-            end
-        elseif eltype(col) <: Vector{<:Union{Missing, AbstractFloat}}
-            # Handle nested vectors, using non-missing vectors when possible
-            if isempty(col)
-                data[!, i] = Vector{Vector{T}}()
-            else
-                if any(c -> any(ismissing, c), col)
-                    data[!, i] = [Vector{Union{Missing, T}}(df.passmissing(T).(c)) for c in col]
-                else
-                    data[!, i] = [Vector{T}(T.(c)) for c in col]
-                end
-            end
-        end
-    end
-    return data
-end
-
 
 """
     cast_missing(::Type{T}, v) where T -> Vector{Union{Missing, T}}

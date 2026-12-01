@@ -1,28 +1,8 @@
 @testset "conversions" begin
     # Define input data
-    df_empty = DataFrame(A = String[], B = Int[], C = AbstractFloat[], D = Union{Missing, Float64}[],
-        E = Vector{Float16}[], F = Vector{<:Union{Missing,Float64}}[], G = Float32[])
-    df_full = DataFrame(
-        A = ["a", "b", "c"],
-        B = [1, 2, 3],
-        C = [1.1, 2.2, 3.3],
-        D = [missing, 2.5, 3.5],
-        E = [[1.0f0, 2.0f0], [3.0f0], [4.0f0, 5.0f0, 6.0f0]],
-        F = [[missing, 2.0], [3.0], [4.0, missing, 6.0]],
-        G = Float32[1.5, 2.5, 3.5],
-        H = [missing, missing, missing]
-    )
     t_pre2010 = 60612.03728585648
     t_post2010 = 190102.00791336806
     t_1000ms = 120205.0310648125
-    @testset "floats" begin
-        @test typeof.(eachcol(TrackMatcher.convert_floats!(df_empty, Float32))) ==
-            [Vector{String}, Vector{Int64}, Vector{Float32}, Vector{Float32},
-            Vector{Vector{Float32}}, Vector{Vector{Float32}}, Vector{Float32}]
-        @test typeof.(eachcol(TrackMatcher.convert_floats!(df_full, Float16))) ==
-            [Vector{String}, Vector{Int64}, Vector{Float16}, Vector{Union{Missing, Float16}},
-            Vector{Vector{Float16}}, Vector{Vector{Union{Missing, Float16}}}, Vector{Float16}, Vector{Union{Missing, Float16}}]
-    end
     @testset "UTC" begin
         @test TrackMatcher.convert_utc(t_pre2010) == DateTime(2006,6,12,0,53,41,498)
         @test TrackMatcher.convert_utc(t_post2010) == DateTime(2019,1,2,0,11,23,715)
