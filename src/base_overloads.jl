@@ -1,7 +1,7 @@
 # Import Base methods for overloading
 import Base: ==, isapprox, isempty
 
-TMType = Union{PrimaryTrack,PrimarySet,SatTrack,SecondarySet,MeasuredData,Intersection,ObservationSet,MeasuredSet,DataSet}
+TMType = Union{PrimaryTrack,PrimarySet,SatTrack,SecondarySet,MeasuredData,IntersectionSet,ObservationSet,MeasuredSet,DataSet}
 
 ## Helper functions for fast nested equality/approximation with missing-aware scalar semantics
 
@@ -37,21 +37,13 @@ end
     return true
 end
 
-@inline function _nested_approx(a::AbstractDataFrame, b::AbstractDataFrame; atol::Real=0.0, rtol::Real=sqrt(eps(Float64)))
-    names(a) == names(b) || return false
-    @inbounds for name in names(a)
-        _nested_approx(a[!, name], b[!, name]; atol, rtol) || return false
-    end
-    return true
-end
-
 
 ## Base overloads
 
 """
     ==(a::T1, b::T2) where {T1<:TMType,T2<:TMType} -> Bool
 
-where `TMType = Union{PrimaryTrack,PrimarySet,SatTrack,SecondarySet,MeasuredData,Intersection,ObservationSet,MeasuredSet,DataSet}`.
+where `TMType = Union{PrimaryTrack,PrimarySet,SatTrack,SecondarySet,MeasuredData,IntersectionSet,ObservationSet,MeasuredSet,DataSet}`.
 
 Fast nested equality for _TrackMatcher_ types.
 
@@ -71,7 +63,7 @@ end
 """
     isapprox(a::T1, b::T2; atol::Real=0.0, rtol::Real=sqrt(eps(Float64))) where {T1<:TMType,T2<:TMType} -> Bool
 
-where `TMType = Union{PrimaryTrack,PrimarySet,SatTrack,SecondarySet,MeasuredData,Intersection,ObservationSet,MeasuredSet,DataSet}`.
+where `TMType = Union{PrimaryTrack,PrimarySet,SatTrack,SecondarySet,MeasuredData,IntersectionSet,ObservationSet,MeasuredSet,DataSet}`.
 
 Fast nested approximate equality for _TrackMatcher_ types.
 

@@ -10,21 +10,21 @@ absperiod(dt::Dates.CompoundPeriod)::Dates.CompoundPeriod = dt > Dates.CompoundP
 
 """
     addX!(
-        Xdata::DataFrame,
-        observations::DataFrame,
-        accuracy::DataFrame,
+        Xdata::StructArray{XData{T}},
+        observations::StructArray{XObservation{T}},
+        accuracy::StructArray{XAccuracy{T}},
         counter::Int,
         Xp::Tuple{T,T},
         id::String,
         dx::T,
         dt::Dates.CompoundPeriod,
         Xradius::Real,
-        Xprim::FlightData{T},
-        cpro::CPro,
-        clay::CLay,
+        Xprim::PrimaryTrack{T},
+        cpro::CPro{T},
+        clay::CLay{T},
         tmf::DateTime,
         tms::DateTime,
-        atmos::Union{Missing,Symbol},
+        atmos::Enum{UInt16},
         fxmeas::AbstractFloat,
         ftmeas::Dates.CompoundPeriod,
         sxmeas::AbstractFloat,
@@ -32,16 +32,16 @@ absperiod(dt::Dates.CompoundPeriod)::Dates.CompoundPeriod = dt > Dates.CompoundP
         alt::Union{Missing,Real}
     ) where T
 
-Append DataFrames `Xdata`, `observations`, and `accuracy` by data `Xp`, `id`,
+Append StructArrays `Xdata`, `observations`, and `accuracy` by data `Xp`, `id`,
 `dx`, `dt`, `Xprim`, `cpro`, `clay`, `tmf`, `tms`, `atmos`, `fxmeas`,
 `ftmeas`, `sxmeas`, `stmeas`, and `alt`. If an intersection already exists within
 `Xradius` in `Xdata`, use the more accurate intersection with the lowest
 `accuracy.intersection`. Increase the `counter` for new entries.
 """
 function addX!(
-    Xdata::DataFrame,
-    observations::DataFrame,
-    accuracy::DataFrame,
+    Xdata::StructArray{XData{T}},
+    observations::StructArray{XObservation{T}},
+    accuracy::StructArray{XAccuracy{T}},
     counter::Int,
     Xp::Tuple{T,T},
     id::String,
@@ -62,7 +62,7 @@ function addX!(
 ) where T
 
   # Loop over previously found intersections
-  for i = 1:size(Xdata, 1)
+  for i in eachindex(Xdata)
         # Use most accurate intersection, when duplicates are found within Xradius
         # or intersection with least decay between overpass times for equal accuracies
         if dist.haversine(Xp, (Xdata.lat[i], Xdata.lon[i]), earthradius(Xp[1])) ≤ Xradius
@@ -70,22 +70,19 @@ function addX!(
             # previous intersection equally accurate, but smaller delay time:
             (dx == accuracy.intersection[i] && absperiod(dt) > absperiod(Xdata.tdiff[i])) && return counter
 
-            # Save more accurate duplicate
-            Xdata[i, 2:end] = (lat = Xp[1], lon = Xp[2], alt = alt,
-                tdiff = dt, tprim = tmf, tsec = tms, atmos_state = atmos)
-            observations[i, 2:end] = (primary = Xprim, CPro = cpro, CLay = clay)
-            accuracy[i, 2:end] = (intersection = dx, primdist = fxmeas,
-                secdist = sxmeas, primtime = ftmeas, sectime = stmeas)
+            # Save more accurate duplicate (keeping the id of the first find)
+            previd = Xdata.id[i]
+            Xdata[i] = XData{T}(previd, Xp[1], Xp[2], alt, dt, tmf, tms, atmos)
+            observations[i] = XObservation{T}(previd, Xprim, cpro, clay)
+            accuracy[i] = XAccuracy{T}(previd, dx, fxmeas, sxmeas, ftmeas, stmeas)
             return counter
         end # duplicate condition based on accuracy
     end #loop over already found intersection
     # Save new intersections that are not identified as duplicates and increase counter
     counter += 1
-    push!(Xdata, (id = id, lat = Xp[1], lon = Xp[2], alt = alt,
-        tdiff = dt, tprim = tmf, tsec = tms, atmos_state = atmos))
-    push!(observations, (id = id, primary = Xprim, CPro = cpro, CLay = clay))
-    push!(accuracy, (id = id, intersection = dx, primdist = fxmeas,
-        secdist = sxmeas, primtime = ftmeas, sectime = stmeas))
+    push!(Xdata, XData{T}(id, Xp[1], Xp[2], alt, dt, tmf, tms, atmos))
+    push!(observations, XObservation{T}(id, Xprim, cpro, clay))
+    push!(accuracy, XAccuracy{T}(id, dx, fxmeas, sxmeas, ftmeas, stmeas))
 
     return counter
 end #function addX!
@@ -93,13 +90,14 @@ end #function addX!
 
 """
     function add_intersections!(
-        Xdata::DataFrame,
-        observations::DataFrame,
-        accuracy::DataFrame,
+        Xdata::StructArray{XData{T}},
+        observations::StructArray{XObservation{T}},
+        accuracy::StructArray{XAccuracy{T}},
         track::FlightTrack,
         sat::SatSet,
         Xp::Tuple{T,T},
         Xs::Tuple{T,T},
+        obsindex::@NamedTuple{file::Int,timeindex::Int},
         counter::Int,
         id::String,
         dx::T,
@@ -118,7 +116,7 @@ end #function addX!
         savesecondsattype::Bool
     ) where T<:AbstractFloat
 
-Add intersection data to the DataFrames `Xdata`, `observations`, and `accuracy` using
+Add intersection data to the StructArrays `Xdata`, `observations`, and `accuracy` using
 the coordinates calculated from the primary (`Xp`) and secondary (`Xs`) track, the
 primary flight `track` data, and the secondary `sat` track data. Each intersection
 is identified by the `id`. New intersections or duplicates are identified according
@@ -134,14 +132,14 @@ For new intersections, the counter is increased by 1, for duplicates the most ac
 calculation is saved.
 """
 function add_intersections!(
-    Xdata::DataFrame,
-    observations::DataFrame,
-    accuracy::DataFrame,
+    Xdata::StructArray{XData{T}},
+    observations::StructArray{XObservation{T}},
+    accuracy::StructArray{XAccuracy{T}},
     track::FlightTrack,
     sat::SatSet,
     Xp::Tuple{T,T},
     Xs::Tuple{T,T},
-    obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+    obsindex::@NamedTuple{file::Int,timeindex::Int},
     counter::Int,
     id::String,
     dx::T,
@@ -159,12 +157,12 @@ function add_intersections!(
     saveobs::Bool,
     savesecondsattype::Bool
 ) where T<:AbstractFloat
-    # Extract the DataFrame rows of the sat/flight data near the intersection
+    # Extract the track data near the intersection
     Xprim, ift = get_flightdata(track, Xp, primspan, saveobs)
     alt = ift == 0 ? NaN : Xprim.alt[ift]
-    cpro, clay, atmos, ist = get_satdata(sat, obsindex, secspan, tms, alt, altmin,
+    cprodata, claydata, atmos, ist = get_satdata(sat, obsindex, secspan, tms, alt, altmin,
         trackID, lidarprofile, lidarrange, saveobs, savesecondsattype, T)
-    Xsat = contains(string(sat.metadata.type), "CPro") ? cpro : clay
+    Xsat = sat.metadata.product == cpro ? cprodata : claydata
     # Calculate accuracies (unless data is not saved, i.e. savedir = false)
     fxmeas, ftmeas, sxmeas, stmeas = (ift == 0 || ist == 0) ?
         (T(0), Dates.CompoundPeriod(), T(0), Dates.CompoundPeriod()) :
@@ -181,15 +179,15 @@ function add_intersections!(
     end
     # Save intersection data
     addX!(Xdata, observations, accuracy, counter, Xp, id, dx, dt, Xradius, Xprim,
-        cpro, clay, tmf, tms, atmos, fxmeas, ftmeas, sxmeas, stmeas, alt)
+        cprodata, claydata, tmf, tms, atmos, fxmeas, ftmeas, sxmeas, stmeas, alt)
 end #function add_intersections!
 
 
 """
     function add_intersections!(
-        Xdata::DataFrame,
-        observations::DataFrame,
-        accuracy::DataFrame,
+        Xdata::StructArray{XData{T}},
+        observations::StructArray{XObservation{T}},
+        accuracy::StructArray{XAccuracy{T}},
         sat::SatData,
         Xf::Tuple{T,T},
         Xs::Tuple{T,T},
@@ -210,7 +208,7 @@ end #function add_intersections!
         savesecondsattype::Bool
     ) where T<:AbstractFloat
 
-Add intersection data to the DataFrames `Xdata`, `observations`, and `accuracy` using
+Add intersection data to the StructArrays `Xdata`, `observations`, and `accuracy` using
 the coordinates calculated from the primary (`Xf`) and secondary (`Xs`) track, the
 primary cloud `track` data, and the secondary `sat` track data. Each intersection
 is identified by the `id`. New intersections or duplicates are identified according
@@ -226,13 +224,13 @@ For new intersections, the counter is increased by 1, for duplicates the most ac
 calculation is saved.
 """
 function add_intersections!(
-  Xdata::DataFrame,
-  observations::DataFrame,
-  accuracy::DataFrame,
+  Xdata::StructArray{XData{T}},
+  observations::StructArray{XObservation{T}},
+  accuracy::StructArray{XAccuracy{T}},
   sat::SatSet{T},
   Xp::Tuple{T,T},
   Xs::Tuple{T,T},
-  obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+  obsindex::@NamedTuple{file::Int,timeindex::Int},
   counter::Int,
   id::String,
   dx::T,
@@ -252,9 +250,9 @@ function add_intersections!(
     NA = T(NaN) # set precision of NaNs according to Float
     #¡ Don't save additional cloud data near intersections at the moment!
     Xcloud, ift = CloudTrack{T}(), 0
-    cpro, clay, atmos, ist = get_satdata(sat, obsindex, secspan, tms, NA, altmin,
+    cprodata, claydata, atmos, ist = get_satdata(sat, obsindex, secspan, tms, NA, altmin,
         trackID, lidarprofile, lidarrange, saveobs, savesecondsattype, T)
-    Xsat = contains(string(sat.metadata.type), "CPro") ? cpro : clay
+    Xsat = sat.metadata.product == cpro ? cprodata : claydata
     # Calculate accuracies (unless data is not saved, i.e. savedir = false)
     fxmeas, ftmeas, sxmeas, stmeas = (ift == 0 || ist == 0) ?
         (NA, Dates.CompoundPeriod(), NA, Dates.CompoundPeriod()) :
@@ -270,7 +268,7 @@ function add_intersections!(
     # end
     # Save intersection data
     addX!(Xdata, observations, accuracy, counter, Xp, id, dx, dt, Xradius, Xcloud,
-        cpro, clay, tmf, tms, atmos, fxmeas, ftmeas, sxmeas, stmeas, NA)
+        cprodata, claydata, tmf, tms, atmos, fxmeas, ftmeas, sxmeas, stmeas, NA)
 end #function add_intersections!
 
 
@@ -279,7 +277,7 @@ end #function add_intersections!
 """
     find_timespan(
         sat::SatSet,
-        obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+        obsindex::@NamedTuple{file::Int,timeindex::Int},
         dataspan::Int=15
     ) -> DataFrame, Vector{Int}
 
@@ -292,11 +290,11 @@ The `sat` data may be smaller than the `dataspan` at the edges of the `sat` `Dat
 """
 function find_timespan(
     sat::SatSet,
-    obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+    obsindex::@NamedTuple{file::Int,timeindex::Int},
     dataspan::Int=15
 )
     # Initialise span starting from the given index in the current file
-    irow, ifile, ispan = obsindex.time, obsindex.file, dataspan
+    irow, ifile, ispan = obsindex.timeindex, obsindex.file, dataspan
     nstart, nstop, nfile = [max(1, irow - ispan)], [min(length(sat.granules.time[ifile]), irow + ispan)], [ifile]
 
     # Find file and time indices in granules prior to the intersection
@@ -304,7 +302,7 @@ function find_timespan(
         ifile -= 1 # move to previous file
         ifile < 1 && break # stop at first file
         ispan -= irow # reduce data span by number of rows in the last file
-        irow = length(sat.granules[ifile].time) # calculate new row number
+        irow = length(sat.granules.time[ifile]) # calculate new row number
         # Save indices
         pushfirst!(nstop, irow)
         irow - ispan ≤ 0 ? pushfirst!(nstart, 1) : pushfirst!(nstart, irow - ispan)
@@ -312,12 +310,12 @@ function find_timespan(
     end
 
     # Reset row and file indices and dataspan
-    irow, ifile, ispan = obsindex.time, obsindex.file, dataspan
-    len = length(sat.granules[ifile].time)
+    irow, ifile, ispan = obsindex.timeindex, obsindex.file, dataspan
+    len = length(sat.granules.time[ifile])
     ispan -= len - irow + 1
 
     # Find file and time indices in granules following the intersection
-    while ispan ≥ 0 && ifile < size(sat.metadata.granules, 1)
+    while ispan ≥ 0 && ifile < length(sat.granules)
         ifile += 1 # move to next file
         len = length(sat.granules.time[ifile]) # number of time indices in granule
         push!(nstart, 1)
@@ -375,7 +373,7 @@ end #function get_flightdata
 """
     get_satdata(
         sat::SatSet,
-        obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+        obsindex::@NamedTuple{file::Int,timeindex::Int},
         timespan::Int,
         tms::DateTime,
         trackalt::Union{Missing,Real},
@@ -401,7 +399,7 @@ as defined by `Float`.
 """
 function get_satdata(
     sat::SatSet,
-    obsindex::NamedTuple{(:file,:time),Tuple{Int,Int}},
+    obsindex::@NamedTuple{file::Int,timeindex::Int},
     timespan::Int,
     tms::DateTime,
     trackalt::Union{Missing,Real},
@@ -418,18 +416,21 @@ function get_satdata(
         return CPro{Float}(), CLay{Float}(), missing, 0
     # Retrieve DataFrame at Intersection ± maxtimediff time steps
     obsindex = find_timespan(sat, obsindex, timespan)
-    ifile = sat.metadata.granules.root[obsindex.file]
-    primfiles = joinpath.(getindex.(Ref(sat.metadata.roots), ifile), sat.metadata.granules.file[obsindex.file])
-    secfiles = if contains(string(sat.metadata.type), "CPro") && savesecondtype
+    # Locate the granule files from the root ids and file names in the granule metadata
+    granulemeta = sat.granules.metadata[obsindex.file]
+    primfiles = [joinpath(sat.metadata.roots[meta.root], meta.file) for meta in granulemeta]
+    product = sat.metadata.product
+    secfiles = if product == cpro && savesecondtype
         replace.(primfiles, "CPro" => "CLay")
-    elseif contains(string(sat.metadata.type), "CLay") && savesecondtype
+    elseif product == clay && savesecondtype
         replace.(primfiles, "CLay" => "CPro")
     else
         String[]
     end
 
     # Get CPro/CLay data from near the intersection
-    clay = if contains(string(sat.metadata.type), "CLay")
+    # (local names must differ from the SatProduct enum instances cpro and clay)
+    claydata = if product == clay
         CLay{Float}(primfiles, obsindex.time, lidarrange, altmin, saveobs)
     else
         try CLay{Float}(secfiles, obsindex.time, lidarrange, altmin)
@@ -439,7 +440,7 @@ function get_satdata(
             CLay{Float}()
         end
     end
-    cpro = if contains(string(sat.metadata.type), "CPro")
+    cprodata = if product == cpro
         CPro{Float}(primfiles, obsindex.time, lidarprofile, saveobs)
     else
         try CPro{Float}(secfiles, obsindex.time, lidarprofile, saveobs)
@@ -451,15 +452,15 @@ function get_satdata(
     end
 
     # Get meteorological conditions at the intersection
-    ts = !isempty(cpro.time) ?
-        argmin(abs.(cpro.time .- tms)) : argmin(abs.(clay.time .- tms))
-    atmos = if contains(string(sat.metadata.type), "CPro")
-        atmosphericinfo(cpro, lidarprofile.fine, ts, trackalt, trackID)
+    ts = !isempty(cprodata.time) ?
+        argmin(abs.(cprodata.time .- tms)) : argmin(abs.(claydata.time .- tms))
+    atmos = if product == cpro
+        atmosphericinfo(cprodata, lidarprofile.fine, ts, trackalt, trackID)
     else
-        atmosphericinfo(clay, ts, trackalt, trackID)
+        atmosphericinfo(claydata, ts, trackalt, trackID)
     end
     # Return observations
-    return cpro, clay, atmos, ts
+    return cprodata, claydata, atmos, ts
 end #function get_satdata
 
 
@@ -519,10 +520,13 @@ function interpolate_time(
     # Get interpolated time
     ti = round(time[index[1]] + Dates.Millisecond(round(dx/d*dt.value)), Dates.Second)
     # Find file and row index of closest point to intersection
-    i0 = fileindex[1] - 1 + findfirst(sat.metadata.granules.tstart[fileindex] .≤ ti .≤ sat.metadata.granules.tstop[fileindex])
+    i0 = fileindex[1] - 1 + findfirst(
+        [meta.date.start for meta in sat.granules.metadata[fileindex]] .≤ ti .≤
+        [meta.date.stop for meta in sat.granules.metadata[fileindex]]
+    )
     t0 = index[1] - sum(length(g.time) for g in sat.granules[fileindex[1]:i0-1]; init=0)
     # Return interpolated time and indices of closest point
-    return ti, (file = i0, time = t0)
+    return ti, (file = i0, timeindex = t0)
 end #function interpolate_time
 
 

@@ -29,7 +29,7 @@ Immutable struct with additional information of intersection data:
 
 XMetadata can be instantiated using a `Tuple` or `NamedTuple` for the `lidarrange`
 """
-struct XMetadata{T} <: Intersection{T}
+struct XMetadata{T} <: IntersectionSet{T}
     maxtimediff::Int
     stepwidth::T
     Xradius::T
@@ -37,7 +37,7 @@ struct XMetadata{T} <: Intersection{T}
     atol::T
     lidarrange::NamedTuple{(:top,:bottom),Tuple{T,T}}
     lidarprofile::NamedTuple
-    sattype::Symbol
+    satproduct::SatProduct
     satdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}}
     altmin::T
     flightdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}}
@@ -54,7 +54,7 @@ struct XMetadata{T} <: Intersection{T}
         atol::Real,
         lidarrange::Tuple{Real,Real},
         lidarprofile::NamedTuple,
-        sattype::Symbol,
+        satproduct::SatProduct,
         satdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
         altmin::Real,
         flightdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
@@ -64,7 +64,7 @@ struct XMetadata{T} <: Intersection{T}
     ) where T
         new{T}(maxtimediff, stepwidth, Xradius, expdist, atol,
             (top=T(lidarrange[1]), bottom=T(lidarrange[2])), lidarprofile,
-            sattype, satdates, altmin, flightdates, created, loadtime, attachments)
+            satproduct, satdates, altmin, flightdates, created, loadtime, attachments)
     end #constructor 1 XMetaData
 
     #* Unmodified internal constructor with named tuple for lidarrange
@@ -76,7 +76,7 @@ struct XMetadata{T} <: Intersection{T}
         atol::Real,
         lidarrange::NamedTuple{(:top,:bottom),Tuple{T,T}},
         lidarprofile::NamedTuple,
-        sattype::Symbol,
+        satproduct::SatProduct,
         satdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
         altmin::Real,
         flightdates::NamedTuple{(:start,:stop),Tuple{DateTime,DateTime}},
@@ -85,7 +85,7 @@ struct XMetadata{T} <: Intersection{T}
         attachments=nothing
     ) where T
         new{T}(maxtimediff, stepwidth, Xradius, expdist, atol, lidarrange, lidarprofile,
-            sattype, satdates, altmin, flightdates, created, loadtime, attachments)
+            satproduct, satdates, altmin, flightdates, created, loadtime, attachments)
     end #constructor 2 XMetaData
 end #struct XMetaData
 
@@ -102,7 +102,7 @@ XMetadata{T}(meta::XMetadata) where T = XMetadata{T}(
     (top = T(meta.lidarrange.top), bottom = T(meta.lidarrange.bottom)),
     (coarse = T.(meta.lidarprofile.coarse), fine = T.(meta.lidarprofile.fine),
         i = meta.lidarprofile.i),
-    meta.sattype,
+    meta.satproduct,
     meta.satdates,
     T(meta.altmin),
     meta.flightdates,
@@ -113,56 +113,215 @@ XMetadata{T}(meta::XMetadata) where T = XMetadata{T}(
 
 
 """
-# struct XData
+# struct XData{T<:AbstractFloat} <: Intersection{T}
+
+Location, time, and atmospheric conditions of a single intersection between a primary
+(flight or cloud) track and a secondary (satellite) track with fields:
+
+- `id::String`: unique intersection identifier
+- `lat::T`: latitude of intersection in degrees
+- `lon::T`: longitude of intersection in degrees
+- `alt::Union{Missing,T}`: altitude of intersection in meters
+  (`missing` if below lidar range, `NaN` if unknown)
+- `tdiff::Dates.CompoundPeriod`: time difference between flight and satellite overpass
+- `tprim::DateTime`: time of the primary track at the intersection
+- `tsec::DateTime`: time of the satellite at the intersection
+- `atmos_state::Enum{UInt16}`: atmospheric conditions at the intersection
+
+The inner constructor checks for a non-empty `id` and valid ranges of `lat`, `lon`, `alt`,
+`tprim`, and `tsec`. Floating point input is converted to precision `T`.
+If `T` is omitted, it is derived from the type of `lat` and `lon`.
+
+See also: [`XSet`](@ref), [`XObservation`](@ref), and [`XAccuracy`](@ref)
+"""
+struct XData{T<:AbstractFloat} <: Intersection{T}
+    id::String
+    lat::T
+    lon::T
+    alt::Union{Missing,T}
+    tdiff::Dates.CompoundPeriod
+    tprim::DateTime
+    tsec::DateTime
+    atmos_state::Enum{UInt16}
+
+    #* Internal constructor with data checks
+    function XData{T}(
+        id::AbstractString,
+        lat::Real,
+        lon::Real,
+        alt::Union{Missing,Real},
+        tdiff::Dates.CompoundPeriod,
+        tprim::DateTime,
+        tsec::DateTime,
+        atmos_state::Enum{UInt16}
+    ) where T<:AbstractFloat
+        (isfinite(lat) && isfinite(lon)) ||
+            throw(ArgumentError("latitude and longitude of intersection $id must be finite"))
+        checklimits(lat, -90, 90, "latitude")
+        checklimits(lon, -180, 180, "longitude")
+        checklimits(alt, 0, Inf, "altitude")
+        checklimits(tprim, DateTime(2000), Dates.now(), "primary time")
+        checklimits(tsec, DateTime(2000), Dates.now(), "secondary time")
+        new{T}(id, lat, lon, ismissing(alt) ? missing : alt, tdiff, tprim, tsec, atmos_state)
+    end
+end
+
+#* Constructor with type promotion
+XData(id::AbstractString, lat::T1, lon::T2, args...) where {T1<:AbstractFloat, T2<:AbstractFloat} =
+    XData{promote_type(T1, T2)}(id, lat, lon, args...)
+
+#* Constructor for floating point type promotion
+XData{T}(x::XData) where T<:AbstractFloat = XData{T}(
+    x.id, T(x.lat), T(x.lon), x.alt, x.tdiff, x.tprim, x.tsec, x.atmos_state
+)
+
+
+"""
+# struct XObservation{T<:AbstractFloat} <: Intersection{T}
+
+Original track data in the vicinity of a single intersection with fields:
+
+- `id::String`: unique intersection identifier
+- `primary::PrimaryTrack{T}`: `FlightData` or `CloudData` near the intersection
+- `CPro::CPro{T}`: `CPro` CALIOP profile data near the intersection
+- `CLay::CLay{T}`: `CLay` CALIOP layer data near the intersection
+
+Empty tracks/observations are stored, if the data is not saved. The inner constructor
+enforces that all fields have consistent floating point precision `T`.
+
+See also: [`XSet`](@ref), [`XData`](@ref), and [`XAccuracy`](@ref)
+"""
+struct XObservation{T<:AbstractFloat} <: Intersection{T}
+    id::String
+    primary::PrimaryTrack{T}
+    CPro::CPro{T}
+    CLay::CLay{T}
+end
+
+#* Constructor with floating point precision derived from the primary track
+XObservation(id::AbstractString, primary::PrimaryTrack{T}, cpro::CPro{T}, clay::CLay{T}) where T<:AbstractFloat =
+    XObservation{T}(id, primary, cpro, clay)
+
+#* Constructor for floating point type promotion
+XObservation{T}(x::XObservation) where T<:AbstractFloat = XObservation{T}(
+    x.id,
+    x.primary isa FlightTrack ? FlightData{T}(x.primary) : CloudData{T}(x.primary),
+    CPro{T}(x.CPro),
+    CLay{T}(x.CLay)
+)
+
+
+"""
+# struct XAccuracy{T<:AbstractFloat} <: Intersection{T}
+
+Measures about the accuracy of the calculation of a single intersection and the quality
+of the track data with fields:
+
+- `id::String`: unique intersection identifier
+- `intersection::T`: accuracy of the intersection calculation in meters
+- `primdist::T`: distance of the nearest tracked primary data to the intersection in meters
+- `secdist::T`: distance of the nearest tracked satellite data to the intersection in meters
+- `primtime::Dates.CompoundPeriod`: time difference between the nearest tracked primary data
+  and the calculated time of the primary track at the intersection
+- `sectime::Dates.CompoundPeriod`: time difference between the nearest tracked satellite data
+  and the calculated time of the satellite at the intersection
+
+The inner constructor checks for a non-empty `id` and non-negative distances
+(`NaN` marks unknown values). Floating point input is converted to precision `T`.
+If `T` is omitted, it is derived from `intersection`, `primdist`, and `secdist`.
+
+See also: [`XSet`](@ref), [`XData`](@ref), and [`XObservation`](@ref)
+"""
+struct XAccuracy{T<:AbstractFloat} <: Intersection{T}
+    id::String
+    intersection::T
+    primdist::T
+    secdist::T
+    primtime::Dates.CompoundPeriod
+    sectime::Dates.CompoundPeriod
+
+    #* Internal constructor with data checks
+    function XAccuracy{T}(
+        id::AbstractString,
+        intersection::Real,
+        primdist::Real,
+        secdist::Real,
+        primtime::Dates.CompoundPeriod,
+        sectime::Dates.CompoundPeriod
+    ) where T<:AbstractFloat
+        checklimits(intersection, 0, Inf, "intersection accuracy")
+        checklimits(primdist, 0, Inf, "primary distance")
+        checklimits(secdist, 0, Inf, "secondary distance")
+        new{T}(id, intersection, primdist, secdist, primtime, sectime)
+    end
+end
+
+#* Default constructor with type promotion
+XAccuracy(id::AbstractString, intersection::T1, primdist::T2, secdist::T3, args...) where {T1<:AbstractFloat, T2<:AbstractFloat, T3<:AbstractFloat} =
+    XAccuracy{promote_type(T1, T2, T3)}(id, intersection, primdist, secdist, args...)
+
+#* Constructor for floating point type promotion
+XAccuracy{T}(x::XAccuracy) where T<:AbstractFloat = XAccuracy{T}(
+    x.id, T(x.intersection), T(x.primdist), T(x.secdist), x.primtime, x.sectime
+)
+
+
+"""
+# struct XSet{T<:AbstractFloat} <: IntersectionSet{T}
 
 Intersection-related data with fields
 
-- `data::DataFrame`
-- `observations::DataFrame`
-- `accuracy::DataFrame`
-- `metadata::XMetadata`
+- `data::StructArray{XData{T}}`
+- `observations::StructArray{XObservation{T}}`
+- `accuracy::StructArray{XAccuracy{T}}`
+- `metadata::XMetadata{T}`
+
+All three `StructArray`s have the same length with one row per intersection and matching
+`id`s. Fields of the row types are accessed as columns, e.g., `X.data.lat`.
 
 
 ## data
 
 Data related to spatial and temporal coordinates of intersections between satellite
-and primary (flight or cloud) tracks and the meteorological conditions at the intersections.
+and primary (flight or cloud) tracks and the meteorological conditions at the intersections
+(see [`XData`](@ref)).
 
-`DataFrame` columns are:
+`StructArray` columns are (see [`XData`](@ref) for details):
 
 - `id::Vector{String}`: unique intersection identifier
-- `lat::Vector{<:AbstractFloat}`: latitude of intersection
-- `lon::Vector{<:AbstractFloat}`: longitude of intersection
-- `alt::Vector{<:Union{Missing,<:AbstractFloat}}`: altitude of intersection (missing if below lidar range)
+- `lat::Vector{T}`: latitude of intersection
+- `lon::Vector{T}`: longitude of intersection
+- `alt::Vector{Union{Missing,T}}`: altitude of intersection (missing if below lidar range)
 - `tdiff::Vector{Dates.CompoundPeriod}`: time difference between flight and satellite overpass
 - `tprim::Vector{DateTime}`: time of aircraft at intersection
 - `tsec::Vector{DateTime}`: time of satellite at intersection
-- `atmos_state::Vector{<:Union{Missing,Symbol}}`: atmospheric conditions at intersection
+- `atmos_state::Vector{Enum{UInt16}}`: atmospheric conditions at intersection
 
 
 ## observations
 
-Original track data in the vicinity of the intersection.
+Original track data in the vicinity of the intersection (see [`XObservation`](@ref)).
 
-`DataFrame` columns are:
+`StructArray` columns are:
 
-- `id: Vector{String}`: unique intersection identifier
-- `primary::Vector{<:PrimaryTrack}`: `PrimaryData` in the vicinity of the intersection
-- `CPro::Vector{CPro}`: `CPro` CALIOP profile data in the vicinity of the intersection
-- `CLay::Vector{CLay}`: `CLay` CALIOP layer data in the vicinity of the intersection
+- `id::Vector{String}`: unique intersection identifier
+- `primary::Vector{<:PrimaryTrack{T}}`: `PrimaryTrack` data in the vicinity of the intersection
+- `CPro::Vector{CPro{T}}`: `CPro` CALIOP profile data in the vicinity of the intersection
+- `CLay::Vector{CLay{T}}`: `CLay` CALIOP layer data in the vicinity of the intersection
 
 
 ## accuracy
 
-Measures about the accuracy of the intersection calculations and the quality of the track data.
+Measures about the accuracy of the intersection calculations and the quality of the track data
+(see [`XAccuracy`](@ref)).
 
-`DataFrame` columns are:
+`StructArray` columns are:
 
-- `id: Vector{String}`: unique intersection identifier
-- `intersection::Vector{<:AbstractFloat}`: accuracy of the intersection calculation in meters
-- `primdist::Vector{<:AbstractFloat}`: distance of nearest tracked primary data
+- `id::Vector{String}`: unique intersection identifier
+- `intersection::Vector{T}`: accuracy of the intersection calculation in meters
+- `primdist::Vector{T}`: distance of nearest tracked primary data
   to calculated intersection in meters
-- `secdist::Vector{<:AbstractFloat}`: distance of nearest tracked sat data
+- `secdist::Vector{T}`: distance of nearest tracked sat data
   to calculated intersection in meters
 - `primtime::Vector{Dates.CompoundPeriod}`: time difference between measurement
   of nearest tracked flight data and calculated time of aircraft at intersection
@@ -172,7 +331,7 @@ Measures about the accuracy of the intersection calculations and the quality of 
 
 # Instantiation
 
-    XData{T}(
+    XSet{T}(
         tracks::PrimarySet,
         sat::SatSet,
         savesecondsattype::Bool=false;
@@ -188,7 +347,7 @@ Measures about the accuracy of the intersection calculations and the quality of 
         attachments=nothing
     ) where T
 
-Construct `XData` from the preloaded `PrimarySet` and `SatSet` with the option
+Construct `XSet` from the preloaded `PrimarySet` and `SatSet` with the option
 to save the other satellite data type not used in `sat` (either `CLay` or `CPro`),
 when `savesecondsattype` is set to `true`. Folder structure and file names must
 be identical only with `CLay`/`CPro` interchanged for this option to work.
@@ -199,10 +358,10 @@ data saved to the struct:
 - `maxtimediff::Int=30`: maximum time difference allowed between aircraft passage
   and satellite overpass at intersection
 - `primspan::Int=0`: Number of additional data points of original track data
-  saved in the vicinity of the intersection and stored in `Intersection.observations.primary`
+  saved in the vicinity of the intersection and stored in `XSet.observations.primary`
 - `secspan::Int=15`: Number of additional data points of original track data
-  saved in the vicinity of the intersection and stored in `Intersection.observations.CPro`
-  and `Intersection.observations.CLay`
+  saved in the vicinity of the intersection and stored in `XSet.observations.CPro`
+  and `XSet.observations.CLay`
 - `lidarrange::Tuple{Real,Real}=(15_000,-Inf)`: lidar measurements saved for column heights
   between `(max, min)` (set to `Inf`/`-Inf` to store all values up to top/bottom)
 - `stepwidth::Real=1000`: step width of interpolation in flight and sat tracks
@@ -215,69 +374,64 @@ data saved to the struct:
   the bounding box of the primary track for intersection calculations
 - `attachments=nothing`: any data or attachments attached to the metadata
 
-If `T<:AbstractFloat` is omitted, the default `Float32` precision is used.
+If `T<:AbstractFloat` is omitted, the precision is promoted from `tracks` and `sat`.
+Use `IntersectionSet` as an alias constructor.
 
-Or construct `Intersection` by directly handing over the different `DataFrame`s where the names, order,
-and types of each columns are checked and attempted to correct, together with the metadata:
+Or construct `XSet` by directly handing over the different `StructArray`s together with the metadata:
 
-    function XData{T}(
-        data::DataFrame,
-        observations::DataFrame,
-        accuracy::DataFrame,
-        metadata::XMetadata
-    ) -> struct Intersection
-"""
-struct XData{T} <: Intersection{T}
-    data::DataFrame
-    observations::DataFrame
-    accuracy::DataFrame
-    metadata::XMetadata
-
-
-  #* Internal constructor with input checks
-    function XData{T}(
-        data::DataFrame,
-        observations::DataFrame,
-        accuracy::DataFrame,
+    function XSet{T}(
+        data::StructArray{XData{T}},
+        observations::StructArray{XObservation{T}},
+        accuracy::StructArray{XAccuracy{T}},
         metadata::XMetadata{T}
-    ) where T
-        data = copy_for_promotion(data)
-        observations = copy_for_promotion(observations)
-        accuracy = copy_for_promotion(accuracy)
-        # Ensure floats of correct precision
-        convert_floats!(data, T)
-        convert_floats!(accuracy, T)
-        # observations.primary = FlightData{T}.(observations.primary)
-        # observations.CPro = CPro{T}.(observations.CPro)
-        # observations.CLay = CLay{T}.(observations.CLay)
-        # Check data
-        standardnames = ["id", "lat", "lon", "alt", "tdiff", "tprim", "tsec", "atmos_state"]
-        standardtypes = [Vector{String}, Vector{<:T}, Vector{<:T}, Vector{<:Union{Missing,T}},
-        Vector{Dates.CompoundPeriod}, Vector{DateTime}, Vector{DateTime},
-        Vector{Enum{UInt16}}]
-        bounds = (:lat => (-90,90), :lon => (-180,180), :alt => (0, Inf))
-        checkcols!(data, standardnames, standardtypes, bounds, "Intersection.data")
-        # Check observations
-        standardnames = ["id", "primary", "CPro", "CLay"]
-        standardtypes = [Vector{String}, Vector{<:PrimaryTrack{T}}, Vector{CPro{T}}, Vector{CLay{T}}]
-        bounds = ()
-        checkcols!(observations, standardnames, standardtypes, bounds, "Intersection.observations",
-            essentialcols = [1])
-        # Check accuracy
-        standardnames = ["id", "intersection", "primdist", "secdist", "primtime", "sectime"]
-        standardtypes = [Vector{String}, Vector{<:T}, Vector{<:T}, Vector{<:T},
-        Vector{Dates.CompoundPeriod}, Vector{Dates.CompoundPeriod}]
-        bounds = ()
-        checkcols!(accuracy, standardnames, standardtypes, bounds, "Intersection.accuracy",
-            essentialcols = [1])
-        # Instantiate
+    ) -> XSet{T}
+
+The inner constructor checks that all arrays have the same length and identical,
+unique `id`s.
+"""
+struct XSet{T<:AbstractFloat} <: IntersectionSet{T}
+    data::StructArray{XData{T}}
+    observations::StructArray{XObservation{T}}
+    accuracy::StructArray{XAccuracy{T}}
+    metadata::XMetadata{T}
+
+    #* Internal constructor with data checks
+    function XSet{T}(
+        data::StructArray{XData{T}},
+        observations::StructArray{XObservation{T}},
+        accuracy::StructArray{XAccuracy{T}},
+        metadata::XMetadata{T}
+    ) where T<:AbstractFloat
+        length(data) == length(observations) == length(accuracy) ||
+            throw(DimensionMismatch("XSet data, observations, and accuracy must have equal length"))
+        data.id == observations.id == accuracy.id ||
+            throw(ArgumentError("XSet data, observations, and accuracy must have identical ids"))
+        allunique(data.id) || throw(ArgumentError("XSet intersection ids must be unique"))
         new{T}(data, observations, accuracy, metadata)
-    end #constructor 1 XData
-end #struct XData
+    end
+end
+
+#* Constructor from plain vectors of rows
+XSet{T}(
+    data::AbstractVector{XData{T}},
+    observations::AbstractVector{XObservation{T}},
+    accuracy::AbstractVector{XAccuracy{T}},
+    metadata::XMetadata{T}
+) where T<:AbstractFloat = XSet{T}(
+    StructArray(data), StructArray(observations), StructArray(accuracy), metadata
+)
+
+#* Constructor for empty XSet
+XSet{T}(metadata::XMetadata{T}) where T<:AbstractFloat = XSet{T}(
+    StructArray{XData{T}}(undef, 0),
+    StructArray{XObservation{T}}(undef, 0),
+    StructArray{XAccuracy{T}}(undef, 0),
+    metadata
+)
 
 
 #* Main constructor with some automated calculations of the flight intersection data.
-function XData{T}(
+function XSet{T}(
     tracks::PrimarySet{T1},
     sat::SatSet{T2},
     savesecondsattype::Bool=false;
@@ -291,15 +445,12 @@ function XData{T}(
     atol::Real=0.1,
     saveobs::Bool=true,
     attachments=nothing
-) where {T, T1, T2}
-    # Initialise DataFrames with Intersection data and monitor start time
+) where {T<:AbstractFloat, T1, T2}
+    # Initialise StructArrays with Intersection data and monitor start time
     tstart = Dates.now()
-    Xdata = DataFrame(id=String[], lat=T[], lon=T[], alt=Union{Missing,T}[],
-        tdiff=Dates.CompoundPeriod[], tprim = DateTime[],
-        tsec = DateTime[], atmos_state = Enum{UInt16}[])
-    observations = DataFrame(id=String[], primary=PrimaryTrack{T}[], CPro=CPro{T}[], CLay=CLay{T}[])
-    accuracy = DataFrame(id=String[], intersection=T[], primdist=T[],
-        secdist=T[], primtime=Dates.CompoundPeriod[], sectime=Dates.CompoundPeriod[])
+    Xdata = StructArray{XData{T}}(undef, 0)
+    observations = StructArray{XObservation{T}}(undef, 0)
+    accuracy = StructArray{XAccuracy{T}}(undef, 0)
     # Check input types and promote to correct precision
     T1 == T || (tracks = PrimarySet{T}(tracks))
     T2 == T || (sat = SatSet{T}(sat))
@@ -325,7 +476,7 @@ function XData{T}(
             # Interpolate trajectories with PCHIP method
             primtracks = interpolate_trackdata(track)
             sectracks = interpolate_satdata(overlap, isat, trackdata[i].metadata.use_lon)
-            # Calculate intersections and store data and metadata in DataFrames
+            # Calculate intersections and store data and metadata in StructArrays
             currdata, currobs, curraccuracy = find_intersections(track, primtracks,
                 tracks.metadata.altmin, sat, sectracks, dataset, id, maxtimediff,
                 stepwidth, Xradius, lidarprofile, lidarrange, primspan, secspan,
@@ -343,36 +494,29 @@ function XData{T}(
             (:featured, count(s -> s ≠ invalid && s ≠ no_signal && s ≠ clear, Xdata.atmos_state))])
     end #loop over flights
     pm.finish!(prog)
-    # Convert primary observations to correct type
-    isempty(observations.primary) || (observations.primary = [observations.primary...;])
     # Calculate load time
     tend = Dates.now()
     tc = tz.ZonedDateTime(tend, tz.localzone())
     loadtime = Dates.canonicalize(Dates.CompoundPeriod(tend - tstart))
     # Return Intersections after completion
-    @info string("Intersection data ($(length(Xdata[!,1])) matches) loaded in ",
+    @info string("Intersection data ($(length(Xdata)) matches) loaded in ",
         "$(join(loadtime.periods[1:min(2,length(loadtime.periods))], ", ")) to",
         "\n▪ data\n▪ observations\n▪ accuracy\n▪ metadata")
-    XData{T}(Xdata, observations, accuracy, XMetadata{T}(maxtimediff, stepwidth, Xradius,
-        expdist, atol, lidarrange, lidarprofile, sat.metadata.type, sat.metadata.date,
+    XSet{T}(Xdata, observations, accuracy, XMetadata{T}(maxtimediff, stepwidth, Xradius,
+        expdist, atol, lidarrange, lidarprofile, sat.metadata.product, sat.metadata.date,
         tracks.metadata.altmin, tracks.metadata.date, tc, loadtime, attachments))
-end #constructor 2 XData
+end #constructor 2 XSet
 
-#* Constructor for type promotion from XData with different float precision
-function XData{T}(X::XData) where T
-    observations = copy_for_promotion(X.observations)
-    observations.primary = if observations.primary isa Vector{<:FlightTrack}
-        [ismissing(x) ? missing : FlightData{T}(x) for x in observations.primary]
-    else
-        [ismissing(x) ? missing : CloudData{T}(x) for x in observations.primary]
-    end
-    observations.CPro = [ismissing(x) ? missing : CPro{T}(x) for x in observations.CPro]
-    observations.CLay = [ismissing(x) ? missing : CLay{T}(x) for x in observations.CLay]
-    XData{T}(copy_for_promotion(X.data), observations, copy_for_promotion(X.accuracy), XMetadata{T}(X.metadata))
-end
+#* Constructor for type promotion from XSet with different float precision
+XSet{T}(X::XSet) where T<:AbstractFloat = XSet{T}(
+    XData{T}.(X.data),
+    XObservation{T}.(X.observations),
+    XAccuracy{T}.(X.accuracy),
+    XMetadata{T}(X.metadata)
+)
 
 #* Constructor for type promtion with different precisions for primary and secondary data
-function XData(
+function XSet(
     tracks::PrimarySet{T1},
     sat::SatSet{T2},
     savesecondsattype::Bool=false;
@@ -381,12 +525,13 @@ function XData(
     T = promote_type(T1, T2)
     tracks isa PrimarySet{T} || (tracks = PrimarySet{T}(tracks))
     sat isa SatSet{T} || (sat = SatSet{T}(sat))
-    XData{T}(tracks, sat, savesecondsattype; kwargs...)
+    XSet{T}(tracks, sat, savesecondsattype; kwargs...)
 end
 
-#* Alias constructors for `XData{T}`
-Intersection(args...; kwargs...) = XData(args...; kwargs...)
-Intersection{T}(args...; kwargs...) where T = XData{T}(args...; kwargs...)
+#* Alias constructors for `XSet{T}`
+IntersectionSet(args...; kwargs...) = XSet(args...; kwargs...)
+IntersectionSet{T}(args...; kwargs...) where T = XSet{T}(args...; kwargs...)
+
 
 
 ## Overall combined data for one-step data loading and intersection calculation
@@ -414,7 +559,7 @@ all necessary data from the file names given in a vector of pairs with the follo
 
 Furthermore, the keyword arguments for `FlightSet`, `CloudSet`, and `SatSet` are passed on.
 
-- `sattype::Symbol=:undef`,
+- `satproduct::SatProduct=unknown`,
 - `altmin::Real=5000`
 - `delim::Union{Nothing,Char,String}=nothing`
 - `attachments::Vector{<:Pair{String,<:Any}}=Pair{String,Any}[]`
@@ -437,7 +582,7 @@ end
 #* Main constructor for `MeasuredData`
 function MeasuredData{T}(
     folders::Vector{<:Pair{String,<:Any}};
-    sattype::Symbol=:undef,
+    satproduct::SatProduct=unknown,
     altmin::Real=5000,
     delim::Union{Nothing,Char,String}=nothing,
     attachments::Vector{<:Pair{String,<:Any}}=Pair{String,Any}[]
@@ -457,7 +602,7 @@ function MeasuredData{T}(
     clouds = CloudSet{T}(folders["cloudtracks"]...; attachments = attachments["clouds"])
     sat = SatSet{T}(
         folders["sat"]...;
-        type = sattype,
+        type = satproduct,
         attachments = attachments["sat"]
     )
     # Instantiate
@@ -486,7 +631,7 @@ Store all relevant primary and secondary track data and calculated intersections
 depending on the primary source to fields:
 
 - `trackdata::MeasuredData{T}`
-- `intersection::NamedTuple{(:flight,:cloud), Tuple{XData{T},XData{T}}}`
+- `intersection::NamedTuple{(:flight,:cloud), Tuple{XSet{T},XSet{T}}}`
 
 # Instantiate
 
@@ -501,10 +646,10 @@ all necessary data from the file names given in a vector of pairs with the follo
 - `"sat"`: CALIPSO satellite track data
 
 Furthermore, the keyword arguments for `FlightSet`, `CloudSet`, `SatSet`, and
-`XData` are passed on.
+`XSet` are passed on.
 
 - `savesecondsattype::Bool=false`
-- `sattype::Symbol=:unde`,
+- `satproduct::SatProduct=unknown`,
 - `altmin::Real=5000`
 - `delim::Union{Nothing,Char,String}=nothing`
 - `maxtimediff::Int=30`
@@ -527,14 +672,14 @@ between the different datasets:
 """
 struct Data{T} <: DataSet{T}
     trackdata::MeasuredData{T}
-    intersection::NamedTuple{(:flight,:cloud), Tuple{XData{T},XData{T}}}
+    intersection::NamedTuple{(:flight,:cloud), Tuple{XSet{T},XSet{T}}}
 end# unmodified constructor for Data
 
 #* Main constructor for `Data` with auto loading and intersection calculation from file names
 function Data{T}(
     folders::Vector{<:Pair{String,<:Any}},
     savesecondsattype::Bool=false;
-    sattype::Symbol=:undef,
+    satproduct::SatProduct=unknown,
     altmin::Real=5000,
     delim::Union{Nothing,Char,String}=nothing,
     maxtimediff::Int=30,
@@ -550,7 +695,7 @@ function Data{T}(
 ) where T
 
     # Load data
-    tracks = MeasuredSet{T}(folders; sattype, altmin, delim, attachments)
+    tracks = MeasuredSet{T}(folders; satproduct, altmin, delim, attachments)
 
     # Process function arguments that need to be distributed to several structs
     folders = init_dict(folders, String[])
@@ -558,13 +703,13 @@ function Data{T}(
 
     # Calculate Intersections
     intersections = (
-    flight=XData{T}(
+    flight=XSet{T}(
         tracks.flight, tracks.sat, savesecondsattype;
         maxtimediff, primspan, secspan, lidarrange,
         stepwidth, Xradius, expdist, atol, saveobs,
         attachments = attachments["Xflight"]
     ),
-    cloud = XData{T}(
+    cloud = XSet{T}(
         tracks.cloud, tracks.sat, savesecondsattype;
         maxtimediff, primspan, secspan, lidarrange,
         stepwidth, Xradius, expdist, atol, saveobs,
@@ -581,8 +726,8 @@ Data(args...; kwargs...) = Data{Float32}(args...; kwargs...)
 #* Constructor for type promotion from `Data` with different float precision
 Data{T}(data::Data) where T = Data{T}(
     MeasuredSet{T}(data.trackdata),
-    (flight = Intersection{T}(data.intersection.flight),
-        cloud = Intersection{T}(data.intersection.cloud))
+    (flight = IntersectionSet{T}(data.intersection.flight),
+        cloud = IntersectionSet{T}(data.intersection.cloud))
 )
 
 #* Alias constructors for `Data{T}`

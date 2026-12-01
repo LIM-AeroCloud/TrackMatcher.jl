@@ -24,26 +24,31 @@ DataSet──Data
 │ │ ├─SatSet
 │ │ └─SecondaryTrack
 │ │   └─SatTrack──SatData
+│ │     └─SatMetadata
 │ └─ObservationSet
 │   ├─CPro
 │   ├─CLay
 │   ├─APro
 │   └─ALay
 └─ComputedSet
-      └─Intersection──XData
-        └─XMetadata
+  └─IntersectionSet──XSet
+    ├─XMetadata
+    └─Intersection
+      ├─XData
+      ├─XObservation
+      └─XAccuracy
 ```
 
 ## Exported structs
 
-### `DataSet`
+### DataSet
 
 - top level abstract type that combines all kinds of TrackMatcher data
 - alias constructor for `Data` to load data of 2 different sets (primary and secondary data)
   and calculate intersections in 1 step
 
 
-### `Data`
+### Data
 
 - concrete type to store all types of measured and calculated TrackMatcher data
 - constructor to load all primary and secondary data and calculate intersections
@@ -117,6 +122,17 @@ DataSet──Data
 
 - concrete type with metadata to individual `CloudData`
 
+### SecondarySet
+
+- abstract type for all secondary (satellite) data
+
+### SatSet
+
+- concrete type to store satellite track data
+
+### SecondaryMetadata
+
+- concrete type with metadata to `SatSet`
 
 ### SecondaryTrack
 
@@ -136,7 +152,7 @@ DataSet──Data
 
 ### SatMetadata
 
-- concrete type with metadata to `SatData`
+- concrete type with metadata to `SatSet`
 
 
 ### ObservationSet
@@ -166,25 +182,47 @@ DataSet──Data
 
 ### ComputedSet
 
-- abstract type for data of computed intersections
+- abstract type for computed data
 
 
-### Intersection
+### IntersectionSet
 
 - abstract type for data of calculated intersections and related observations for
   specified sets of primary and secondary trajectories
-- alias constructor for `XData`
+- alias constructor for `XSet`
 
 
-### XData
+### XSet
 
-- concrete type holding calculated intersections and related observations for
-  specified sets of primary and secondary trajectories
+- concrete type holding calculated intersections, related observations, and accuracies for
+  specified sets of primary and secondary trajectories as `StructArray`s of
+  `XData`, `XObservation`, and `XAccuracy`
 
 
 ### XMetadata
 
 - concrete type for intersection metadata
+
+
+### Intersection
+
+- abstract type for the data of individual intersections (rows in `XSet`)
+
+
+### XData
+
+- concrete type holding the location, time, and atmospheric conditions of a single intersection
+
+
+### XObservation
+
+- concrete type holding the track data of the primary and secondary trajectories in the
+  vicinity of a single intersection
+
+
+### XAccuracy
+
+- concrete type holding accuracy measures of a single intersection
 """
 module TrackMatcher
 
@@ -207,7 +245,8 @@ import IntervalArithmetic as intar
 # Import structs and functions from packages
 import PCHIP: Polynomial, pchip, interpolate
 import DataFrames: DataFrame, AbstractDataFrame
-import StructArrays: StructArray
+import StructArrays: StructArray, StructVector
+import DataStructures: OrderedDict, SortedSet
 import Dates: AbstractDateTime, DateTime, Date, Time
 import TimeZones: ZonedDateTime
 import IntervalArithmetic.Symbols: (..)
@@ -220,6 +259,17 @@ logg.global_logger(logger)
 # Disable progress bars in test runs or when explicitly requested.
 progress_enabled() = haskey(ENV, "TRACKMATCHER_PROGRESS") ? ENV["TRACKMATCHER_PROGRESS"] == "true" : true
 
+# Check Julia version and issue deprecation warning
+if VERSION < v"1.10"
+    @warn """
+    Support for Julia < 1.10 is deprecated and will be removed in TrackMatcher version 0.7.
+    
+    Current Julia version: $(VERSION)
+    Minimum required version after TrackMatcher 0.7: Julia 1.10
+    
+    Please upgrade Julia to ensure compatibility with future versions.
+    """ once=true maxlog=1
+end
 
 ## Define time zones for FlightAware online data
 zonedict = Dict{String,tz.TimeZone}(
@@ -228,116 +278,30 @@ zonedict = Dict{String,tz.TimeZone}(
 )
 
 
-## Define type tree of abstract types
-abstract type DataSet{T<:AbstractFloat} end
-abstract type MeasuredSet{T<:AbstractFloat} <: DataSet{T} end
-abstract type PrimarySet{T<:AbstractFloat} <: MeasuredSet{T} end
-abstract type PrimaryTrack{T<:AbstractFloat} <: PrimarySet{T} end
-abstract type FlightTrack{T<:AbstractFloat} <: PrimaryTrack{T} end
-abstract type CloudTrack{T<:AbstractFloat} <: PrimaryTrack{T} end
-abstract type SecondarySet{T<:AbstractFloat} <: MeasuredSet{T} end
-abstract type SecondaryTrack{T<:AbstractFloat} <: SecondarySet{T} end
-abstract type SatTrack{T<:AbstractFloat} <: SecondaryTrack{T} end
-abstract type ObservationSet{T<:AbstractFloat} <: MeasuredSet{T} end
-abstract type ComputedSet{T<:AbstractFloat} <: DataSet{T} end
-abstract type Intersection{T<:AbstractFloat} <: ComputedSet{T} end
-
-
-## Define Enums for aerosol and cloud classification
-
-"""
-# Enum SkyCondition
-
-- `invalid (0)` (bad or missing data)
-- `clear (1)`
-- `cloud (2)`
-- `aerosol (3)`
-- `stratospheric (4)` (polar stratospheric cloud (PSC) or stratospheric aerosol)
-- `surface (5)`
-- `subsurface (6)`
-- `no_signal (7)` (totally attenuated)
-"""
-@enum SkyCondition::UInt16 begin
-    invalid
-    clear
-    cloud
-    aerosol
-    stratospheric
-    surface
-    subsurface
-    no_signal
-end
-
-
-"""
-# Enum AerosolType
-
-- `undetermined (0)` (subtype not determined)
-- `marine (1)` (clean marine)
-- `dust (2)`
-- `polluted (3)` (polluted continental)
-- `remote (4)` (remote continental)
-- `polluted_dust (5)`
-- `smoke (6)`
-- `other (7)`
-"""
-@enum AerosolType::UInt16 begin
-    undetermined
-    marine
-    dust
-    polluted
-    remote
-    polluted_dust
-    smoke
-    other
-end
-
-
-"""
-# Enum CloudType
-
-- `low_trasparent (0)` (low overcast, transparent)
-- `low_opaque (1)` (low overcast, opaque)
-- `transition_sc (2)` (transition stratocumulus)
-- `cu (3)` (low, broken cumulus)
-- `ac (4)` (altocumulus, transparent)
-- `as (5)` (altostratus, opaque)
-- `ci (6)` (cirrus, transparent)
-- `cb (7)` (cumulonimbus, opaque)
-"""
-@enum CloudType::UInt16 begin
-    low_trasparent
-    low_opaque
-    transition_sc
-    cu
-    ac
-    as
-    ci
-    cb
-end
-
-
 ## Export types and constructors
 export DataSet, Data, MeasuredSet, MeasuredData, ComputedSet, PrimarySet, SecondarySet,
        ObservationSet, FlightSet, CloudSet, SatSet, PrimaryTrack, SecondaryTrack,
        FlightTrack, CloudTrack, SatTrack, FlightData, CloudData, SatData,
-       CLay, CPro, Intersection, XData, #APro, ALay,
+       CLay, CPro, IntersectionSet, XSet, Intersection, XData, XObservation, XAccuracy, #APro, ALay,
        FlightMetadata, CloudMetadata, PrimaryMetadata, SecondaryMetadata, XMetadata,
        AerosolType, CloudType, SkyCondition, invalid, clear, cloud, aerosol, stratospheric,
        surface, subsurface, no_signal, undetermined, marine, dust, polluted, remote, polluted_dust,
-       smoke, other, low_trasparent, low_opaque, transition_sc, cu, ac, as, ci, cb
+       smoke, other, low_trasparent, low_opaque, transition_sc, cu, ac, as, ci, cb,
+       unknown, clay, cpro, apro, alay
 
 
 ## Source files
+include("types.jl")           # type tree and enums
 include("flighttypes.jl")     # concrete types/constructors for flight data/datasets
 include("flightdata.jl")      # functions related to loading flight databases/datasets
 include("cloudtypes.jl")      # concrete types/constructors for cloud data/datasets
 include("clouddata.jl")       # functions related to loading cloud track databases/datasets
 include("sattypes.jl")        # concrete types/constructors for secondary sat track data and observations
+include("satdata.jl")         # helper functions for import of satellite data
 include("datachecks.jl")      # helper functions for data checks
 include("conversions.jl")     # helper functions for time/unit conversions
-include("outputtypes.jl")     # concrete types/constructors for intersections and combined datasets
 include("observations.jl")    # concrete types/constructors for satellite observations
+include("outputtypes.jl")     # concrete types/constructors for intersections and combined datasets
 include("match.jl")           # functions related to finding track intersections
 include("dataprocessing.jl")  # helper functions for data processing
 include("lidar.jl")           # functions related to processing CALIOP lidar data

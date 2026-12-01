@@ -20,7 +20,7 @@
         savedir::Union{String,Bool},
         savesecondsattype::Bool,
         Float::DataType=Float32
-    ) -> Tuple{DataFrame,DataFrame,DataFrame}
+    ) -> Tuple{StructArray{XData},StructArray{XObservation},StructArray{XAccuracy}}
 
 Using the interpolated flight or cloud `primtracks` and satellite `sectracks`,
 add new spatial and temporal coordinates of all intersections of the current primary
@@ -28,11 +28,11 @@ track with the satellite secondary track to `Xdata`, if the overpass of the airc
 and the satellite at the intersection is within `maxtimediff` minutes and above `altmin`
  in meters.
 Additionally, save the measured flight/cloud `track` and `sat` track data near the intersection
-(±`primspan`/±`secspan` datapoints of the intersection) in a `observations` DataFrame
-and information about the `accuracy` in another DataFrame.
+(±`primspan`/±`secspan` datapoints of the intersection) in an `observations` StructArray
+and information about the `accuracy` in another StructArray.
 
 When `savesecondsattype` is set to `true`, the additional satellite data type not
-used to derive the intersections from the `SatData` is stored as well in `Intersection`.
+used to derive the intersections from the `SatData` is stored as well in `XSet`.
 Satellite column data is stored over the `lidarrange` as defined by the `lidarprofile`.
 
 The algorithm finds intersections, by finding roots of a distance function
@@ -45,7 +45,7 @@ unless the distance to the nearest measured track point exceeds the maximum
 
 All floating point numbers are saved with single precision unless otherwise
 specified by `Float`. The `dataset` and `trackID` identifiers are used for
-the identification of associated data in the different dataframes of `Intersection`
+the identification of associated data in the different StructArrays of `XSet`
 and as flags in error messages.
 """
 function find_intersections(
@@ -55,7 +55,7 @@ function find_intersections(
     sat::SatSet,
     sectracks::Vector,
     dataset::AbstractString,
-    trackID::Union{Missing,Int32,AbstractString},
+    track_id::Union{Missing,Int32,AbstractString},
     maxtimediff::Int,
     stepwidth::Real,
     Xradius::Real,
@@ -68,13 +68,10 @@ function find_intersections(
     savesecondsattype::Bool,
     Float::DataType=Float32
 )
-    # Initialise DataFrames for current flight
-    Xdata = DataFrame(id=String[], lat=Float[], lon=Float[],
-        alt=Union{Missing,Float}[], tdiff=Dates.CompoundPeriod[], tprim = DateTime[],
-        tsec = DateTime[], atmos_state = Enum{UInt16}[])
-    observations = DataFrame(id=String[], primary=PrimaryTrack[], CPro=CPro[], CLay=CLay[])
-    accuracy = DataFrame(id=String[], intersection=Float[], primdist=Float[],
-        secdist=Float[], primtime=Dates.CompoundPeriod[], sectime=Dates.CompoundPeriod[])
+    # Initialise StructArrays for current flight
+    Xdata = StructArray{XData{Float}}(undef, 0)
+    observations = StructArray{XObservation{Float}}(undef, 0)
+    accuracy = StructArray{XAccuracy{Float}}(undef, 0)
     counter = 1 # for intersections within the same flight used in the id
 
      # Loop over sat and flight tracks
@@ -84,7 +81,7 @@ function find_intersections(
         # Find intersection coordinates
         Xp, Xs = findXcoords(pt, st, stepwidth, track.metadata.use_lon, Float)
         for i = 1:length(Xp)
-        # Get precision of Intersection
+        # Get precision of intersections
         dx = dist.haversine(Xp[i], Xs[i], earthradius(Xp[i][1])) |> Float
         # Determine time difference between aircraf/satellite at intersection
         # Use only the current flight segment for the time interpolation
@@ -96,13 +93,13 @@ function find_intersections(
         # Skip intersections that exceed allowed time difference
         abs(tmf - tms) < Dates.Minute(maxtimediff) || continue
         # Add intersection and nearby measurements
-        id = string(dataset,-,trackID,-,counter)
+        id = string(dataset,-,track_id,-,counter)
         counter = track isa FlightTrack ?
             add_intersections!(Xdata, observations, accuracy, track, sat, Xp[i], Xs[i],
-            obsindex, counter, id, dx, dt, tmf, tms, primspan, secspan, altmin, trackID,
+            obsindex, counter, id, dx, dt, tmf, tms, primspan, secspan, altmin, track_id,
             Xradius, expdist, lidarprofile, lidarrange, savedir, savesecondsattype) :
             add_intersections!(Xdata, observations, accuracy, sat, Xp[i], Xs[i],
-            obsindex, counter, id, dx, dt, tmf, tms, secspan, altmin, trackID,
+            obsindex, counter, id, dx, dt, tmf, tms, secspan, altmin, track_id,
             Xradius, expdist, lidarprofile, lidarrange, savedir, savesecondsattype)
         end #loop over intersections of current flight
     end #loop over flight and sat tracks
@@ -128,26 +125,46 @@ function findoverlap(
     maxtimediff::Int,
     atol::Real=0.1
 )
-    # Select granules within flight time frame ± tolerance
-    t1 = findlast(primtrack.metadata.date.start .≥ sectrack.metadata.granules.tstart)
-    t2 = findfirst(primtrack.metadata.date.stop .≤ sectrack.metadata.granules.tstop)
-    if isnothing(t1) || isnothing(t2)
-        @warn string("no sufficient satellite data for time index ",
-            "$(primtrack.time[1] - Dates.Minute(maxtimediff))...",
-            "$(primtrack.time[end] + Dates.Minute(maxtimediff))")
+    # Without satellite granules, there is nothing to overlap
+    if isempty(sectrack.granules)
+        @warn "no sufficient satellite data for primary track $(primtrack.metadata.id)"
         return DataFrame[], 0:-1
     end
-    dt = t1 < t2 ? (t1:t2) : (t2:t1)
+    # Get granule start and stop times from satellite metadata
+    tdiff = Dates.Minute(maxtimediff)
+    secdata = StructArray((
+            start = granule.date.start,
+            stop = granule.date.stop,
+            inarea = !(granule.area.elonmin - atol > primtrack.metadata.area.elonmax ||
+                granule.area.elonmax + atol < primtrack.metadata.area.elonmin ||
+                granule.area.wlonmin - atol > primtrack.metadata.area.wlonmax ||
+                granule.area.wlonmax + atol < primtrack.metadata.area.wlonmin)
+        ) for granule in sectrack.granules.metadata
+    )
+    # TODO: Add unit test for findoverlap considering maxtimediff
+    # Skip granules that do not overlap with the primary track time frame
+    if primtrack.metadata.date.stop < secdata.start[begin] - tdiff ||
+        primtrack.metadata.date.start > secdata.stop[end] + tdiff
+        @warn "no overlapping primary and secondary track data for primary track $(primtrack.metadata.id)"
+        return DataFrame[], 0:-1
+    end
+    # Select granules within flight time frame ± tolerance
+    t1 = findlast(primtrack.metadata.date.start - tdiff .≥ secdata.start)
+    t2 = findfirst(primtrack.metadata.date.stop + tdiff .≤ secdata.stop)
+    isnothing(t1) && (t1 = 1)
+    isnothing(t2) && (t2 = length(sectrack.granules))
+    # Ensure t1 is less than or equal to t2
+    t1 > t2 && ((t1, t2) = (t2, t1))
     # Filter granules without an overlapping area
-    inarea = [!(granule.elonmin - atol > primtrack.metadata.area.elonmax ||
-        granule.elonmax + atol < primtrack.metadata.area.elonmin ||
-        granule.wlonmin - atol > primtrack.metadata.area.wlonmax ||
-        granule.wlonmax + atol < primtrack.metadata.area.wlonmin)
-        for granule in df.eachrow(sectrack.metadata.granules[t1:t2,:])]
-    segments = [DataFrame(time = granule.time, lat = granule.lat, lon = granule.lon)
-        for granule in sectrack.granules[dt][inarea]]
+    segments = StructArray((time = granule.time, lat = granule.lat, lon = granule.lon)
+                           for granule in sectrack.granules[t1:t2][secdata.inarea[t1:t2]])
     # filter granules for segments within a bounding box of the flight track
-    filter(df -> size(df, 1) > 1, filter.(withinlimits(primtrack.metadata.area, atol), segments)), dt
+    segments = map(segments) do seg
+        mask = withinlimits(primtrack.metadata.area, atol)(seg)
+        (time=seg.time[mask], lat=seg.lat[mask], lon=seg.lon[mask])
+    end |> s -> filter(s -> length(s.time) > 1, s)
+    # Return the segments and the range of granules considered
+    return segments, t1:t2
 end #function findoverlap
 
 
@@ -180,7 +197,7 @@ end #function interpolate_trackdata
 
 """
     interpolate_satdata(
-        trackdata::Vector{DataFrame},
+        trackdata::StructVector{<:NamedTuple{(:time,:lat,:lon),<:Tuple{Vector{DateTime},Vector{<:AbstractFloat},Vector{<:AbstractFloat}}}},
         isat::UnitRange{Int},
         use_lon::Bool
     ) -> Vector{Any}
@@ -191,7 +208,7 @@ Interpolate `trackdata` with a PCHIP polynomial and define the range of the x da
 of the observation data.
 """
 function interpolate_satdata(
-    trackdata::Vector{DataFrame},
+    trackdata::StructVector{<:NamedTuple{(:time,:lat,:lon),<:Tuple{Vector{DateTime},Vector{<:AbstractFloat},Vector{<:AbstractFloat}}}},
     isat::UnitRange{Int},
     use_lon::Bool
 )
@@ -202,16 +219,16 @@ function interpolate_satdata(
     idata = []
     # Loop over satellite data
     for segment in trackdata
+        xdata, ydata = getproperty(segment, x), getproperty(segment, y)
         # Split track in segments with monotonic x data
-        seg = findall((segment[1:end-2, x] .< segment[2:end-1, x] .> segment[3:end, x]) .|
-            (segment[1:end-2, x] .> segment[2:end-1, x] .< segment[3:end, x])) .+ 1
-        pushfirst!(seg, 1); push!(seg, size(segment, 1))
+        seg = findall((xdata[1:end-2] .< xdata[2:end-1] .> xdata[3:end]) .|
+            (xdata[1:end-2] .> xdata[2:end-1] .< xdata[3:end])) .+ 1
+        pushfirst!(seg, 1); push!(seg, length(xdata))
         # Interpolate track segments with PCHIP and save all interpolated segments together with min/max
         for i = 2:length(seg)
-        currseg = segment[seg[i-1]:seg[i], :]
-        ps = pchip(currseg[:, x], currseg[:, y])
-        x0, x1 = currseg[1, x] < currseg[end, x] ?
-            (currseg[1, x], currseg[end, x]) : (currseg[end, x], currseg[1, x])
+            xseg, yseg = xdata[seg[i-1]:seg[i]], ydata[seg[i-1]:seg[i]]
+            ps = pchip(xseg, yseg)
+            x0, x1 = xseg[1] < xseg[end] ? (xseg[1], xseg[end]) : (xseg[end], xseg[1])
             push!(idata, (track = interpolate(ps), min = x0, max = x1, timeindex = isat))
         end
     end #loop over sat ranges
