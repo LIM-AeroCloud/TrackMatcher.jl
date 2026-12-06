@@ -65,10 +65,8 @@
         @test test_logger.logs[1].message == "maximum distance of intersection to next track point exceeded; data excluded"
         @test test_logger.logs[1].kwargs[:trackID] == 42
         @test test_logger.logs[1].level == Logging.Info
-        @test test_logger.logs[2].message == "no sufficient satellite data for time index 2012-02-06T02:30:00...2012-02-06T03:39:00" broken=true
-        @test test_logger.logs[2].level == Logging.Warn broken=true
         @test startswith(test_logger.logs[2].message, "Intersection data (4 matches) loaded")
-        @test xresults(xf_clay, flight, approx=false) broken=true
+        @test xresults(xf_clay, flight, approx=false)
     end
     @testset "promotion constructors preserve original data" begin
         original_data = deepcopy(xf_cpro.data)
@@ -196,7 +194,7 @@
         @test row(alt=NaN32) isa XData{Float32} # NaN marks unknown values
         @test row(alt=missing) isa XData{Float32}
         @test XData{Float64}(row()) isa XData{Float64}
-        @test row(id="") isa XData{Float32}  # Empty ids are now allowed
+        @test_throws ArgumentError row(id="")
         @test_throws ArgumentError row(lat=91f0)
         @test_throws ArgumentError row(lon=-181f0)
         @test_throws ArgumentError row(lat=NaN32)
@@ -207,7 +205,7 @@
         accuracy(; id="X-1", dx=0f0, pd=10f0, sd=NaN32) = XAccuracy(id, dx, pd, sd, period, period)
         @test accuracy() isa XAccuracy{Float32}
         @test XAccuracy{Float64}(accuracy()) isa XAccuracy{Float64}
-        @test accuracy(id="") isa XAccuracy{Float32}  # Empty ids are now allowed
+        @test_throws ArgumentError accuracy(id="")
         @test_throws ArgumentError accuracy(dx=-1f0)
         @test_throws ArgumentError accuracy(pd=-1f0)
         @test_throws ArgumentError accuracy(sd=-1f0)
@@ -216,8 +214,9 @@
         @test XObservation("X-1", track, cp, cl) isa XObservation{Float32}
         obs64 = XObservation{Float64}(XObservation("X-1", track, cp, cl))
         @test obs64 isa XObservation{Float64} && obs64.primary isa FlightData{Float64}
-        @test XObservation("", track, cp, cl) isa XObservation{Float32}  # Empty ids are now allowed
+        @test_throws ArgumentError XObservation("", track, cp, cl)
         @test_throws MethodError XObservation{Float32}("X-1", FlightData{Float64}(track), cp, cl)
+        @test XObservation("X-1", track, cp, cl) isa XObservation{Float32}
 
         # XSet requires consistent StructArrays
         meta = xf_cpro.metadata
@@ -227,6 +226,7 @@
         @test xset() isa XSet{Float32} && length(xset().data) == 2
         @test xset().data isa StructArray{XData{Float32}}
         @test isempty(XSet{Float32}(meta))
+        @test isempty(XSet{Float32}(XData{Float32}[], XObservation{Float32}[], XAccuracy{Float32}[], meta).data.id)
         @test_throws DimensionMismatch xset(obs=rows.observations[1:1])
         @test_throws ArgumentError xset(acc=[accuracy(id="X-2"), accuracy(id="X-1")])
         @test_throws ArgumentError xset(

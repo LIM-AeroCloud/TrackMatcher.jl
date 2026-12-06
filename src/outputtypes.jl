@@ -155,6 +155,7 @@ struct XData{T<:AbstractFloat} <: Intersection{T}
         tsec::DateTime,
         atmos_state::Enum{UInt16}
     ) where T<:AbstractFloat
+        isempty(id) && throw(ArgumentError("intersection id must not be empty"))
         (isfinite(lat) && isfinite(lon)) ||
             throw(ArgumentError("latitude and longitude of intersection $id must be finite"))
         checklimits(lat, -90, 90, "latitude")
@@ -187,7 +188,8 @@ Original track data in the vicinity of a single intersection with fields:
 - `CLay::CLay{T}`: `CLay` CALIOP layer data near the intersection
 
 Empty tracks/observations are stored, if the data is not saved. The inner constructor
-enforces that all fields have consistent floating point precision `T`.
+checks for a non-empty `id` and enforces that all fields have consistent floating point
+precision `T`.
 
 See also: [`XSet`](@ref), [`XData`](@ref), and [`XAccuracy`](@ref)
 """
@@ -196,11 +198,23 @@ struct XObservation{T<:AbstractFloat} <: Intersection{T}
     primary::PrimaryTrack{T}
     CPro::CPro{T}
     CLay::CLay{T}
+
+    #* Internal constructor with id check
+    function XObservation{T}(
+        id::AbstractString,
+        primary::PrimaryTrack{T},
+        cpro::CPro{T},
+        clay::CLay{T}
+    ) where T<:AbstractFloat
+        isempty(id) && throw(ArgumentError("intersection id must not be empty"))
+        new{T}(id, primary, cpro, clay)
+    end
 end
 
-#* Constructor with floating point precision derived from the primary track
-XObservation(id::AbstractString, primary::PrimaryTrack{T}, cpro::CPro{T}, clay::CLay{T}) where T<:AbstractFloat =
-    XObservation{T}(id, primary, cpro, clay)
+#* Default constructor with floating point precision derived from the arguments
+XObservation(
+    id::AbstractString, primary::PrimaryTrack{T}, cpro::CPro{T}, clay::CLay{T}
+) where T<:AbstractFloat = XObservation{T}(id, primary, cpro, clay)
 
 #* Constructor for floating point type promotion
 XObservation{T}(x::XObservation) where T<:AbstractFloat = XObservation{T}(
@@ -249,6 +263,7 @@ struct XAccuracy{T<:AbstractFloat} <: Intersection{T}
         primtime::Dates.CompoundPeriod,
         sectime::Dates.CompoundPeriod
     ) where T<:AbstractFloat
+        isempty(id) && throw(ArgumentError("intersection id must not be empty"))
         checklimits(intersection, 0, Inf, "intersection accuracy")
         checklimits(primdist, 0, Inf, "primary distance")
         checklimits(secdist, 0, Inf, "secondary distance")

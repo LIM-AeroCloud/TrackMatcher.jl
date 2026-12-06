@@ -31,19 +31,17 @@ function load_satdata!(
     # Convert data to TrackMatcher format
     time = convert_utc.(t)
     lat, lon = convert(Vector{T}, lat), convert(Vector{T}, lon)
-    # Construct metadata
+    # Construct sat data and metadata
     rootid = get(roots, root, UInt16(length(roots) + 1))
     metadata = SatMetadata{T}(time, lat, lon, file, rootid)
+    sat = SatData{T}(time, lat, lon, metadata)
+    # Only register root and count the file after successful construction
+    # Validation errors of SatData are handled by the caller
     haskey(roots, root) || (roots[root] = rootid)
     nfiles += 1
-    try
-        granules[nfiles] = SatData{T}(time, lat, lon, metadata)
-    catch e
-        @warn "read error; data skipped" file exception=(e, catch_backtrace())
-        nfiles -= 1
-    end
+    granules[nfiles] = sat
     return nfiles
-end #constructor 2 SatData
+end
 
 
 """
@@ -196,41 +194,35 @@ end
     filter_files(filedict::Dict, type::SatProduct) -> SatProduct, Dict
 
 Filter the provided `filedict` for files of the given satellite `type`. If `type` is `unknown`,
-the function determines the product type with the most files and returns it along with the
+the function tries to determine the product type with the most files and returns it along with the
 corresponding file information.
 """
-function filter_files(filedict::Dict, type::SatProduct)::Tuple{SatProduct, Dict}
-    # Filter for files of given product type
-    if type !== unknown
-        if filedict[type]["filecount"] > 0
-            @info "loading $(filedict[type]["filecount"]) $type satellite files"
-        else
-            @warn "no valid $type satellite files found"
+function filter_files(filedict::Dict, type::SatProduct)::Tuple{SatProduct,Dict}
+    # Auto-detect unknown product types
+    if type === unknown
+        prods = instances(SatProduct)[2:end]
+        filecounts = [filedict[t]["filecount"] for t in prods]
+        if all(isequal(0), filecounts)
+            @warn "no valid satellite product files found"
+            return unknown, filedict[unknown]
         end
-        return type, filedict[type]
+        type = prods[argmax(filecounts)]
     end
-    # Determine the product type with the most files if type is unknown
-    prod, m = unknown, 0
-    for product in instances(SatProduct)
-        if product === unknown
-            if filedict[unknown]["filecount"] > 0
-                @warn "$(filedict[unknown]["filecount"]) files of unknown product type ignored"
-            end
-            continue
-        end
-        if filedict[product]["filecount"] > m
-            if m > 0
-                @warn "$m files for product $prod ignored"
-            end
-            m = filedict[product]["filecount"]
-            prod = product
-        elseif filedict[product]["filecount"] > 0
-            @warn "$(filedict[product]["filecount"]) files for product $product ignored"
+    # Warn about files of other products that will be ignored
+    for t in instances(SatProduct)
+        n = filedict[t]["filecount"]
+        if t ≠ type && n > 0
+            @warn "$n files for $t product ignored"
         end
     end
-    # Check and fiter for the determined product type
-    m > 0 ? @info("loading $m $prod files") : @warn("no valid satellite product files found")
-    return prod, filedict[prod]
+    # Load selected type
+    n = filedict[type]["filecount"]
+    if n > 0
+        @info "loading $n $type satellite files"
+    else
+        @warn "no valid $type satellite files found"
+    end
+    return type, filedict[type]
 end
 
 
@@ -247,14 +239,14 @@ unbox(v::Union{AbstractVector,AbstractSet}) = length(v) == 1 ? only(v) : v
 ## Parsing satellite metadata
 
 """
-    parse_metadata(f::HDF5.File, attr::String) -> OrderedDict
+    parse_satmetadata(f::HDF5.File, attr::String="coremetadata") -> OrderedDict
 
 Parse the metadata from the `HDF5.File` object `f` stored in the attribute `attr` and
 return it as an `OrderedDict`.
 """
-function parse_metadata(f::h5.File, attr::String)::OrderedDict
+function parse_satmetadata(f::h5.File, attr::String="coremetadata")::OrderedDict
     # Read metadata from the HDF5 attribute and store in array of Strings without whitespace
-    meta = read_attribute(f, attr)
+    meta = h5.read_attribute(f, attr)
     lines = split(replace(meta, " " => ""), '\n')
     # Init loop over metadata
     i = 1
@@ -302,9 +294,9 @@ to navigate the nested `metadata` dict.
 """
 function save_object(
     metadata::OrderedDict,
-    obj_value::String,
-    keys::Vector{String},
-    lines::Vector{String},
+    obj_value::AbstractString,
+    keys::Vector{<:AbstractString},
+    lines::Vector{<:AbstractString},
     i::Int
 )::Int
     # Init loop over object

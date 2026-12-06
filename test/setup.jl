@@ -66,7 +66,7 @@ end
 function xresults(
     intersections::XSet{T},
     primary::PrimarySet{T},
-    obsdata::Tuple{CPro,CLay}=(cpro, clay);
+    obsdata::Tuple{CPro,CLay}=(cpro_data, clay_data);
     obs::Vector{Bool}=[true, true, true],
     approx::Union{Bool,Int}=true
 ) where T

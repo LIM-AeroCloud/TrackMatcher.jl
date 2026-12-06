@@ -263,10 +263,10 @@ progress_enabled() = haskey(ENV, "TRACKMATCHER_PROGRESS") ? ENV["TRACKMATCHER_PR
 if VERSION < v"1.10"
     @warn """
     Support for Julia < 1.10 is deprecated and will be removed in TrackMatcher version 0.7.
-    
+
     Current Julia version: $(VERSION)
     Minimum required version after TrackMatcher 0.7: Julia 1.10
-    
+
     Please upgrade Julia to ensure compatibility with future versions.
     """ once=true maxlog=1
 end
@@ -283,11 +283,12 @@ export DataSet, Data, MeasuredSet, MeasuredData, ComputedSet, PrimarySet, Second
        ObservationSet, FlightSet, CloudSet, SatSet, PrimaryTrack, SecondaryTrack,
        FlightTrack, CloudTrack, SatTrack, FlightData, CloudData, SatData,
        CLay, CPro, IntersectionSet, XSet, Intersection, XData, XObservation, XAccuracy, #APro, ALay,
-       FlightMetadata, CloudMetadata, PrimaryMetadata, SecondaryMetadata, XMetadata,
+       FlightMetadata, CloudMetadata, PrimaryMetadata, SatMetadata, SecondaryMetadata, XMetadata,
        AerosolType, CloudType, SkyCondition, invalid, clear, cloud, aerosol, stratospheric,
-       surface, subsurface, no_signal, undetermined, marine, dust, polluted, remote, polluted_dust,
-       smoke, other, low_trasparent, low_opaque, transition_sc, cu, ac, as, ci, cb,
-       unknown, clay, cpro, apro, alay
+       surface, subsurface, no_signal, AerosolType, undetermined, marine, dust, polluted, remote,
+       polluted_dust, smoke, other, CloudType, low_trasparent, low_opaque, transition_sc,
+       cu, ac, as, ci, cb, SatProduct, unknown, clay, cpro, apro, alay,
+       parse_satmetadata
 
 
 ## Source files
