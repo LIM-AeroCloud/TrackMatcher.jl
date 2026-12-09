@@ -92,7 +92,8 @@
   constructor methods for creating intersection sets. Use `IntersectionSet` or `XSet` instead ([#111]).
 - Remove unused `DataFrame` method from `copy_for_promotion` in `src/conversions.jl` ([#111])
   (never executed in test coverage; DataFrames are only used for input parsing, not type promotion)
-- Remove `abs` method for `Dates.CompoundPeriod` (see Fixed, [#72])
+- Remove type piracy for `abs(::Dates.CompoundPeriod)`, now `Dates.Millisecond` is used for
+  time comparison, which is natural to Julia ([#72], [#111])
 - Remove MATLAB dependency ([#51])
 - Ignore Manifest.toml, this should be auto-generated on each system
 - Remove constructors for `Float16`, `Float32`, and `Float64` taking `missing` as input to
@@ -103,8 +104,6 @@
 
 - Update Julia compatibility requirement to `>= 1.6`
 - Allow an additional window of `maxtimediff` minutes in the satellite data in `findoverlap` ([#111])
-- Remove type piracy for `abs(::Dates.CompoundPeriod)` and rename function to internal function
-  `absperiod(::Dates.CompoundPeriod)` ([#72])
 - Fix the constructor of `Data` and `DataSet`, where previously `DataFrames` was mistyped
   instead of the `Data` constructor, update outdated kwargs ([#76])
 - Fix `Data` constructor for type promotion ([#76])

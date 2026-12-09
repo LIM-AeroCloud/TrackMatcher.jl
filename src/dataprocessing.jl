@@ -1,11 +1,3 @@
-### Helper functions for data processing
-"""
-    absperiod(dt::Dates.CompoundPeriod) -> Dates.CompoundPeriod
-
-Return the absolute value of the given `Dates.CompoundPeriod`.
-"""
-absperiod(dt::Dates.CompoundPeriod)::Dates.CompoundPeriod = dt > Dates.CompoundPeriod(Dates.Millisecond(0)) ? dt : -dt
-
 ## Storage of intersection data
 
 """
@@ -17,7 +9,7 @@ absperiod(dt::Dates.CompoundPeriod)::Dates.CompoundPeriod = dt > Dates.CompoundP
         Xp::Tuple{T,T},
         id::String,
         dx::T,
-        dt::Dates.CompoundPeriod,
+        dt::Dates.Millisecond,
         Xradius::Real,
         Xprim::PrimaryTrack{T},
         cpro::CPro{T},
@@ -26,9 +18,9 @@ absperiod(dt::Dates.CompoundPeriod)::Dates.CompoundPeriod = dt > Dates.CompoundP
         tms::DateTime,
         atmos::Enum{UInt16},
         fxmeas::AbstractFloat,
-        ftmeas::Dates.CompoundPeriod,
+        ftmeas::Union{Missing,Dates.Millisecond},
         sxmeas::AbstractFloat,
-        stmeas::Dates.CompoundPeriod,
+        stmeas::Union{Missing,Dates.Millisecond},
         alt::Union{Missing,Real}
     ) where T
 
@@ -46,7 +38,7 @@ function addX!(
     Xp::Tuple{T,T},
     id::String,
     dx::T,
-    dt::Dates.CompoundPeriod,
+    dt::Dates.Millisecond,
     Xradius::Real,
     Xprim::PrimaryTrack{T},
     cpro::CPro{T},
@@ -55,9 +47,9 @@ function addX!(
     tms::DateTime,
     atmos::Enum{UInt16},
     fxmeas::AbstractFloat,
-    ftmeas::Dates.CompoundPeriod,
+    ftmeas::Union{Missing,Dates.Millisecond},
     sxmeas::AbstractFloat,
-    stmeas::Dates.CompoundPeriod,
+    stmeas::Union{Missing,Dates.Millisecond},
     alt::Union{Missing,Real}
 ) where T
 
@@ -68,7 +60,7 @@ function addX!(
         if dist.haversine(Xp, (Xdata.lat[i], Xdata.lon[i]), earthradius(Xp[1])) ≤ Xradius
             dx ≤ accuracy.intersection[i] || return counter # previous intersection more accurate
             # previous intersection equally accurate, but smaller delay time:
-            (dx == accuracy.intersection[i] && absperiod(dt) > absperiod(Xdata.tdiff[i])) && return counter
+            (dx == accuracy.intersection[i] && abs(dt) > abs(Xdata.tdiff[i])) && return counter
 
             # Save more accurate duplicate (keeping the id of the first find)
             previd = Xdata.id[i]
@@ -101,7 +93,7 @@ end #function addX!
         counter::Int,
         id::String,
         dx::T,
-        dt::Dates.CompoundPeriod,
+        dt::Dates.Millisecond,
         tmf::DateTime,
         tms::DateTime,
         primspan::Int,
@@ -143,7 +135,7 @@ function add_intersections!(
     counter::Int,
     id::String,
     dx::T,
-    dt::Dates.CompoundPeriod,
+    dt::Dates.Millisecond,
     tmf::DateTime,
     tms::DateTime,
     primspan::Int,
@@ -165,12 +157,11 @@ function add_intersections!(
     Xsat = sat.metadata.product == cpro ? cprodata : claydata
     # Calculate accuracies (unless data is not saved, i.e. savedir = false)
     fxmeas, ftmeas, sxmeas, stmeas = (ift == 0 || ist == 0) ?
-        (T(0), Dates.CompoundPeriod(), T(0), Dates.CompoundPeriod()) :
-        (dist.haversine(Xp,(Xprim.lat[ift], Xprim.lon[ift]),
-        earthradius(Xp[1])),
-        Dates.canonicalize(Dates.CompoundPeriod(tmf - Xprim.time[ift])),
+        (T(0), missing, T(0), missing) :
+        (dist.haversine(Xp,(Xprim.lat[ift], Xprim.lon[ift]), earthradius(Xp[1])),
+        Dates.Millisecond(tmf - Xprim.time[ift]),
         dist.haversine(Xs, (Xsat.lat[ist], Xsat.lon[ist]), earthradius(Xs[1])),
-        Dates.canonicalize(Dates.CompoundPeriod(tms - Xsat.time[ist])))
+        Dates.Millisecond(tms - Xsat.time[ist]))
     # Exclude data with long distances to nearest flight measurement
     if fxmeas > expdist || sxmeas > expdist
         @info("maximum distance of intersection to next track point exceeded; data excluded",
@@ -184,22 +175,23 @@ end #function add_intersections!
 
 
 """
-    function add_intersections!(
+    add_intersections!(
         Xdata::StructArray{XData{T}},
         observations::StructArray{XObservation{T}},
         accuracy::StructArray{XAccuracy{T}},
-        sat::SatData,
-        Xf::Tuple{T,T},
+        sat::SatSet{T},
+        Xp::Tuple{T,T},
         Xs::Tuple{T,T},
+        obsindex::@NamedTuple{file::Int,timeindex::Int},
         counter::Int,
         id::String,
         dx::T,
-        dt::Dates.CompoundPeriod,
+        dt::Dates.Millisecond,
         tmf::DateTime,
         tms::DateTime,
         secspan::Int,
         altmin::Real,
-        trackID::Union{Missing,Int,AbstractString},
+        trackID::Union{Missing,Int32,AbstractString},
         Xradius::Real,
         expdist::Real,
         lidarprofile::NamedTuple,
@@ -224,28 +216,28 @@ For new intersections, the counter is increased by 1, for duplicates the most ac
 calculation is saved.
 """
 function add_intersections!(
-  Xdata::StructArray{XData{T}},
-  observations::StructArray{XObservation{T}},
-  accuracy::StructArray{XAccuracy{T}},
-  sat::SatSet{T},
-  Xp::Tuple{T,T},
-  Xs::Tuple{T,T},
-  obsindex::@NamedTuple{file::Int,timeindex::Int},
-  counter::Int,
-  id::String,
-  dx::T,
-  dt::Dates.CompoundPeriod,
-  tmf::DateTime,
-  tms::DateTime,
-  secspan::Int,
-  altmin::Real,
-  trackID::Union{Missing,Int32,AbstractString},
-  Xradius::Real,
-  expdist::Real,
-  lidarprofile::NamedTuple,
-  lidarrange::Tuple{Real,Real},
-  saveobs::Bool,
-  savesecondsattype::Bool
+    Xdata::StructArray{XData{T}},
+    observations::StructArray{XObservation{T}},
+    accuracy::StructArray{XAccuracy{T}},
+    sat::SatSet{T},
+    Xp::Tuple{T,T},
+    Xs::Tuple{T,T},
+    obsindex::@NamedTuple{file::Int,timeindex::Int},
+    counter::Int,
+    id::String,
+    dx::T,
+    dt::Dates.Millisecond,
+    tmf::DateTime,
+    tms::DateTime,
+    secspan::Int,
+    altmin::Real,
+    trackID::Union{Missing,Int32,AbstractString},
+    Xradius::Real,
+    expdist::Real,
+    lidarprofile::NamedTuple,
+    lidarrange::Tuple{Real,Real},
+    saveobs::Bool,
+    savesecondsattype::Bool
 ) where T<:AbstractFloat
     NA = T(NaN) # set precision of NaNs according to Float
     #¡ Don't save additional cloud data near intersections at the moment!
@@ -255,10 +247,9 @@ function add_intersections!(
     Xsat = sat.metadata.product == cpro ? cprodata : claydata
     # Calculate accuracies (unless data is not saved, i.e. savedir = false)
     fxmeas, ftmeas, sxmeas, stmeas = (ift == 0 || ist == 0) ?
-        (NA, Dates.CompoundPeriod(), NA, Dates.CompoundPeriod()) :
-        (NA, Dates.canonicalize(Dates.CompoundPeriod()),
-        dist.haversine(Xs, (Xsat.lat[ist], Xsat.lon[ist]), earthradius(Xs[1])),
-        Dates.canonicalize(Dates.CompoundPeriod(tms - Xsat.time[ist])))
+        (NA, missing, NA, missing) :
+        (NA, missing, dist.haversine(Xs, (Xsat.lat[ist], Xsat.lon[ist]), earthradius(Xs[1])),
+        Dates.canonicalize(tms - Xsat.time[ist]))
     # Exclude data with long distances to nearest flight measurement
     # TODO cannot be reached at the moment, reactivate when saving cloud data
     # if fxmeas > expdist || sxmeas > expdist

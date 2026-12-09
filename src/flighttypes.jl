@@ -456,7 +456,7 @@ function FlightSet{T}(;
     # wrap up and calculate load time
     tend = Dates.now()
     tc = tz.ZonedDateTime(tend, tz.localzone())
-    loadtime = Dates.canonicalize(Dates.CompoundPeriod(tend - tstart))
+    loadtime = Dates.canonicalize(tend - tstart)
 
     @info string("FlightSet loaded in ",
         "$(join(loadtime.periods[1:min(2,length(loadtime.periods))], ", ")) to",

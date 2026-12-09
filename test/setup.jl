@@ -77,12 +77,8 @@ function xresults(
         T[29.305733, 40.152092, 49.438873, 49.438488],
         T[29.0, 32.091255, 35.443886, 35.44373],
         T[11004.804, 11507.114, 11502.542, 11503.152],
-        Dates.CompoundPeriod[
-            Dates.CompoundPeriod(Minute(1), Second(36)),
-            Dates.CompoundPeriod(Second(45)),
-            Dates.CompoundPeriod(),
-            Dates.CompoundPeriod()
-        ],
+        [Dates.Millisecond(96_000), Dates.Millisecond(45_000),
+            Dates.Millisecond(0), Dates.Millisecond(0)],
         [DateTime(2012, 2, 6, 0, 5, 8), DateTime(2012, 2, 6, 0, 2, 58),
             DateTime(2012, 2, 6, 0, 1, 7), DateTime(2012, 2, 6, 0, 1, 7)],
         [DateTime(2012, 2, 6, 0, 6, 44), DateTime(2012, 2, 6, 0, 3, 43),
@@ -93,7 +89,7 @@ function xresults(
         T[5.24175],
         T[23.464722],
         T[NaN],
-        Dates.CompoundPeriod[Dates.CompoundPeriod(Minute(-25), Second(-6))],
+        [Dates.Millisecond(-1_506_000)],
         [DateTime(2012, 2, 6, 0, 38, 29)],
         [DateTime(2012, 2, 6, 0, 13, 23)],
         [clear]
@@ -103,17 +99,17 @@ function xresults(
         T[0.0, 0.0, 0.4238313, 0.3452892],
         T[67541.35, 17558.139, 51154.125, 0.0],
         T[872.12195, 1785.7188, 479.24576, 440.39847],
-        [Dates.CompoundPeriod(Second(8)), Dates.CompoundPeriod(Second(-2)),
-            Dates.CompoundPeriod(Second(7)), Dates.CompoundPeriod()],
-        [Dates.CompoundPeriod(Millisecond(-7)), Dates.CompoundPeriod(Millisecond(-220)),
-            Dates.CompoundPeriod(Millisecond(16)), Dates.CompoundPeriod(Millisecond(16))]
+        [Dates.Millisecond(8_000), Dates.Millisecond(-2_000),
+            Dates.Millisecond(7_000), Dates.Millisecond(0)],
+        [Dates.Millisecond(-7), Dates.Millisecond(-220),
+            Dates.Millisecond(16), Dates.Millisecond(16)]
     )) : StructArray(XAccuracy{T}.(
         ["C-1-1"],
         T[34.18339],
         T[NaN],
         T[NaN],
-        [Dates.CompoundPeriod()],
-        [Dates.CompoundPeriod()]
+        [missing],
+        [missing]
     ))
     # Non-empty dummy data for observations
     cprodata, claydata = CPro{T}(obsdata[1]), CLay{T}(obsdata[2])

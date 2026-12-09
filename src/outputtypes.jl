@@ -123,7 +123,7 @@ Location, time, and atmospheric conditions of a single intersection between a pr
 - `lon::T`: longitude of intersection in degrees
 - `alt::Union{Missing,T}`: altitude of intersection in meters
   (`missing` if below lidar range, `NaN` if unknown)
-- `tdiff::Dates.CompoundPeriod`: time difference between flight and satellite overpass
+- `tdiff::Dates.Millisecond`: time difference between flight and satellite overpass
 - `tprim::DateTime`: time of the primary track at the intersection
 - `tsec::DateTime`: time of the satellite at the intersection
 - `atmos_state::Enum{UInt16}`: atmospheric conditions at the intersection
@@ -139,7 +139,7 @@ struct XData{T<:AbstractFloat} <: Intersection{T}
     lat::T
     lon::T
     alt::Union{Missing,T}
-    tdiff::Dates.CompoundPeriod
+    tdiff::Dates.Millisecond
     tprim::DateTime
     tsec::DateTime
     atmos_state::Enum{UInt16}
@@ -150,7 +150,7 @@ struct XData{T<:AbstractFloat} <: Intersection{T}
         lat::Real,
         lon::Real,
         alt::Union{Missing,Real},
-        tdiff::Dates.CompoundPeriod,
+        tdiff::Dates.Millisecond,
         tprim::DateTime,
         tsec::DateTime,
         atmos_state::Enum{UInt16}
@@ -235,10 +235,10 @@ of the track data with fields:
 - `intersection::T`: accuracy of the intersection calculation in meters
 - `primdist::T`: distance of the nearest tracked primary data to the intersection in meters
 - `secdist::T`: distance of the nearest tracked satellite data to the intersection in meters
-- `primtime::Dates.CompoundPeriod`: time difference between the nearest tracked primary data
-  and the calculated time of the primary track at the intersection
-- `sectime::Dates.CompoundPeriod`: time difference between the nearest tracked satellite data
-  and the calculated time of the satellite at the intersection
+- `primtime::Union{Missing,Dates.Millisecond}`: time difference between the nearest tracked
+  primary data and the calculated time of the primary track at the intersection
+- `sectime::Union{Missing,Dates.Millisecond}`: time difference between the nearest tracked
+  satellite data and the calculated time of the satellite at the intersection
 
 The inner constructor checks for a non-empty `id` and non-negative distances
 (`NaN` marks unknown values). Floating point input is converted to precision `T`.
@@ -251,8 +251,8 @@ struct XAccuracy{T<:AbstractFloat} <: Intersection{T}
     intersection::T
     primdist::T
     secdist::T
-    primtime::Dates.CompoundPeriod
-    sectime::Dates.CompoundPeriod
+    primtime::Union{Missing,Dates.Millisecond}
+    sectime::Union{Missing,Dates.Millisecond}
 
     #* Internal constructor with data checks
     function XAccuracy{T}(
@@ -260,8 +260,8 @@ struct XAccuracy{T<:AbstractFloat} <: Intersection{T}
         intersection::Real,
         primdist::Real,
         secdist::Real,
-        primtime::Dates.CompoundPeriod,
-        sectime::Dates.CompoundPeriod
+        primtime::Union{Missing,Dates.Millisecond},
+        sectime::Union{Missing,Dates.Millisecond}
     ) where T<:AbstractFloat
         isempty(id) && throw(ArgumentError("intersection id must not be empty"))
         checklimits(intersection, 0, Inf, "intersection accuracy")
@@ -307,7 +307,7 @@ and primary (flight or cloud) tracks and the meteorological conditions at the in
 - `lat::Vector{T}`: latitude of intersection
 - `lon::Vector{T}`: longitude of intersection
 - `alt::Vector{Union{Missing,T}}`: altitude of intersection (missing if below lidar range)
-- `tdiff::Vector{Dates.CompoundPeriod}`: time difference between flight and satellite overpass
+- `tdiff::Vector{Dates.Millisecond}`: time difference between flight and satellite overpass
 - `tprim::Vector{DateTime}`: time of aircraft at intersection
 - `tsec::Vector{DateTime}`: time of satellite at intersection
 - `atmos_state::Vector{Enum{UInt16}}`: atmospheric conditions at intersection
@@ -338,9 +338,9 @@ Measures about the accuracy of the intersection calculations and the quality of 
   to calculated intersection in meters
 - `secdist::Vector{T}`: distance of nearest tracked sat data
   to calculated intersection in meters
-- `primtime::Vector{Dates.CompoundPeriod}`: time difference between measurement
+- `primtime::Vector{Dates.Millisecond}`: time difference between measurement
   of nearest tracked flight data and calculated time of aircraft at intersection
-- `sectime::Vector{Dates.CompoundPeriod}`: time difference between measurement
+- `sectime::Vector{Dates.Millisecond}`: time difference between measurement
   of nearest tracked sat data and calculated time of satellite at intersection
 
 
@@ -463,6 +463,7 @@ function XSet{T}(
 ) where {T<:AbstractFloat, T1, T2}
     # Initialise StructArrays with Intersection data and monitor start time
     tstart = Dates.now()
+    maxtdiff = Dates.Minute(maxtimediff)
     Xdata = StructArray{XData{T}}(undef, 0)
     observations = StructArray{XObservation{T}}(undef, 0)
     accuracy = StructArray{XAccuracy{T}}(undef, 0)
@@ -482,7 +483,7 @@ function XSet{T}(
         id = trackdata[i].metadata.id
         try
             # Find sat tracks in the vicinity of flight tracks, where intersections are possible
-            overlap, isat = findoverlap(track, sat, maxtimediff, atol)
+            overlap, isat = findoverlap(track, sat, maxtdiff, atol)
             if isempty(overlap)
                 pm.next!(prog, showvalues = [(:hits, length(Xdata.id)),
                     (:featured, count(s -> s ≠ invalid && s ≠ no_signal && s ≠ clear, Xdata.atmos_state))])
@@ -493,7 +494,7 @@ function XSet{T}(
             sectracks = interpolate_satdata(overlap, isat, trackdata[i].metadata.use_lon)
             # Calculate intersections and store data and metadata in StructArrays
             currdata, currobs, curraccuracy = find_intersections(track, primtracks,
-                tracks.metadata.altmin, sat, sectracks, dataset, id, maxtimediff,
+                tracks.metadata.altmin, sat, sectracks, dataset, id, maxtdiff,
                 stepwidth, Xradius, lidarprofile, lidarrange, primspan, secspan,
                 expdist, saveobs, savesecondsattype, T)
             append!(Xdata, currdata); append!(observations, currobs)
@@ -502,7 +503,7 @@ function XSet{T}(
             @debug "primary track ID: $id" exception=(err, catch_backtrace())
             # Issue warning on failure of interpolating track or time data
             @warn("Track data and/or time could not be interpolated. Data ignored.",
-            dataset, id)
+                dataset, id)
         end
         # Monitor progress for progress bar
         pm.next!(prog, showvalues = [(:hits, length(Xdata.id)),
@@ -512,7 +513,7 @@ function XSet{T}(
     # Calculate load time
     tend = Dates.now()
     tc = tz.ZonedDateTime(tend, tz.localzone())
-    loadtime = Dates.canonicalize(Dates.CompoundPeriod(tend - tstart))
+    loadtime = Dates.canonicalize(tend - tstart)
     # Return Intersections after completion
     @info string("Intersection data ($(length(Xdata)) matches) loaded in ",
         "$(join(loadtime.periods[1:min(2,length(loadtime.periods))], ", ")) to",

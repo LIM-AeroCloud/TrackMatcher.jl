@@ -35,7 +35,7 @@
         @test all(abs.(getindex.(primary_coords, 1) .- getindex.(secondary_coords, 1)) .≤ 1e-6)
     end
     @testset "data integrity" begin
-        overlap, isat = TrackMatcher.findoverlap(flight.volpe[2], sat_cpro, 30)
+        overlap, isat = TrackMatcher.findoverlap(flight.volpe[2], sat_cpro, Minute(30))
         lon_tracks = TrackMatcher.interpolate_trackdata(flight.volpe[2])
         lon_sat_tracks = TrackMatcher.interpolate_satdata(overlap, isat, true)
         lon_primary, lon_secondary = TrackMatcher.findXcoords(
@@ -186,7 +186,7 @@
     end
     @testset "row constructors and data checks" begin
         t = DateTime(2012, 2, 6)
-        period = Dates.CompoundPeriod(Second(8))
+        period = Millisecond(8_000)
         row(; id="X-1", lat=10f0, lon=20f0, alt=1000f0, tprim=t, tsec=t) =
             XData(id, lat, lon, alt, period, tprim, tsec, clear)
         @test row() isa XData{Float32}
@@ -257,7 +257,7 @@
         end
         overlap, range = @test_logs (
             :warn, r"no sufficient satellite data"
-        ) TrackMatcher.findoverlap(flight.volpe[1], SatSet(), 30, 0.1)
+        ) TrackMatcher.findoverlap(flight.volpe[1], SatSet(), Minute(30), 0.1)
         @test overlap isa Vector{DataFrame} && isempty(overlap)
         @test range ==0:-1
     end

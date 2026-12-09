@@ -56,7 +56,7 @@ function find_intersections(
     sectracks::Vector,
     dataset::AbstractString,
     track_id::Union{Missing,Int32,AbstractString},
-    maxtimediff::Int,
+    maxtdiff::Dates.TimePeriod,
     stepwidth::Real,
     Xradius::Real,
     lidarprofile::NamedTuple,
@@ -89,11 +89,11 @@ function find_intersections(
         # For each flight segment between flex points, one interpolated flight-track exists
         tmf = interpolate_time(track, Xp[i], n)
         tms, obsindex = interpolate_time(sat, st.timeindex, Xs[i])
-        dt = Dates.canonicalize(Dates.CompoundPeriod(tms-tmf))
+        dt = tms - tmf
         # Skip intersections that exceed allowed time difference
-        abs(tmf - tms) < Dates.Minute(maxtimediff) || continue
+        abs(dt) < maxtdiff || continue
         # Add intersection and nearby measurements
-        id = string(dataset,-,track_id,-,counter)
+        id = string(dataset,"-",track_id,"-",counter)
         counter = track isa FlightTrack ?
             add_intersections!(Xdata, observations, accuracy, track, sat, Xp[i], Xs[i],
             obsindex, counter, id, dx, dt, tmf, tms, primspan, secspan, altmin, track_id,
@@ -122,7 +122,7 @@ Find all track segments in `sectrack` that are within the time frame ± `maxtime
 function findoverlap(
     primtrack::PrimaryTrack,
     sectrack::SatSet,
-    maxtimediff::Int,
+    tdiff::Dates.TimePeriod,
     atol::Real=0.1
 )
     # Without satellite granules, there is nothing to overlap
@@ -131,7 +131,6 @@ function findoverlap(
         return DataFrame[], 0:-1
     end
     # Get granule start and stop times from satellite metadata
-    tdiff = Dates.Minute(maxtimediff)
     secdata = StructArray((
             start = granule.date.start,
             stop = granule.date.stop,

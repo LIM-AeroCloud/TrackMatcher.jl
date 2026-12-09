@@ -18,7 +18,7 @@
             @test flight.volpe.alt isa Vector{<:Vector{<:Union{Missing,Float32}}}
             @test [f.id for f in flight.volpe.metadata] == [42, 43, 44]
             @test [f.use_lon for f in flight.volpe.metadata] == [false, true, true]
-            no_overlap, _ = TrackMatcher.findoverlap(flight.volpe[3], sat_cpro, 30)
+            no_overlap, _ = TrackMatcher.findoverlap(flight.volpe[3], sat_cpro, Minute(30))
             @test isempty(no_overlap)
             @test isempty(flight_empty)
             @test t0 ≤ flight_empty.metadata.date.start == flight_empty.metadata.date.stop ≤

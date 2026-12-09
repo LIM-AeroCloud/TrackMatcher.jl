@@ -197,7 +197,7 @@ function CloudSet{T}(
     # Calculate load time
     tend = Dates.now()
     tc = tz.ZonedDateTime(tend, tz.localzone())
-    loadtime = Dates.canonicalize(Dates.CompoundPeriod(tend - tstart))
+    loadtime = Dates.canonicalize(tend - tstart)
 
     # For now find min/max times in CloudTracks
     tmin = minimum(t.time[1] for t in tracks)
