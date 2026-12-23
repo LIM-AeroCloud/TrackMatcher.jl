@@ -96,16 +96,15 @@ function remdup!(data::DataFrame, use_lon::Bool)
     while i < iEnd
         j = i + 1 # index for next consecutive line
         while j ≤ iEnd && isapprox(data[i, x], data[j, x], atol = eps(data[j, x]))
-            if isapprox(data[j-1, y], data[j, y], atol = eps(data[j, y]))
+            if isapprox(data[i, y], data[j, y], atol = eps(data[j, y]))
                 # Delete datarow, if x and y are identical
-                data[j, x] = data[j-1, x]
-                deleteat!(data, j-1)
+                deleteat!(data, j)
                 # Decrease the counter for the end of the arrays
                 iEnd -= 1
             else
                 # If x values are equal but y values differ,
                 # add infinitessimal small increment to x value
-                data[j, x] = nextfloat(data[j-1, x])
+                data[j, x] = nextfloat(data[i, x])
                 j += 1 # set to next index
             end
         end

@@ -22,6 +22,8 @@
   - Add error handling to `get_lidarcolumn` to throw a descriptive error for wrong user input
 - Add deprecation warning that Julia versions < 1.10 will no longer be supported in TrackMatcher 
   version 0.7
+- New function `parse_satmetadata(f::HDF5.File, attr::String="coremetadata")` which returns the
+  metadata of a satellite h5 file as OrderedDict
 
 ### Changed
 
@@ -125,6 +127,11 @@
 - `earthradius` now always return `Float64` instead of the input precision to ensure correct
   results and no overflow for `Float16`
 - Fixed compilation warnings by removing duplicate constructor for empty `FlightSet`
+- Fixed algorithm to remove duplicate lat/lon pairs. Previously, an identical lat/lon pair
+  was removed, if it came after a lat/lon pair with only the same x-data (lat or lon depending
+  on flight direction). This has been fixed by always comparing to the first lat/lon pair of
+  a chain with identical x-data and removing identical pairs or updating pairs with equal x-data
+  ([#111])
 
 ## [v0.5.4]
 

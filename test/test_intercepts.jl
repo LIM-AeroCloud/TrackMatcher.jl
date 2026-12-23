@@ -259,7 +259,11 @@
             :warn, r"no sufficient satellite data"
         ) TrackMatcher.findoverlap(flight.volpe[1], SatSet(), Minute(30), 0.1)
         @test overlap isa Vector{DataFrame} && isempty(overlap)
-        @test range ==0:-1
+        @test range == 0:-1
+        @test @test_logs(
+            (:warn, "no overlapping primary and secondary track data for primary track "),
+            TrackMatcher.findoverlap(FlightData(), sat_cpro, Dates.Minute(30))
+        ) == (DataFrame[], 0:-1)
     end
     @testset "exception handling for secondary sat data" begin
         # Force an exception loading the secondary CPro data (primary type CLay)

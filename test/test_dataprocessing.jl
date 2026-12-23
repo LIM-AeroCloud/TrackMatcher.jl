@@ -42,7 +42,18 @@
         @test TrackMatcher.knot2mps(Float32(180.)) ≈ 92.59992
     end
     @testset "helper functions" begin
+        # Test data/setup
+        input_df = DataFrame(
+            lat=[1.00, 1.00, 1.00, 1.00, 1.00, 2.00, 3.00],
+            lon=[1.00, 1.00, 1.00000001, 1.00, 1.00, 2.50, 4.00]
+        )
+        output_df = copy(input_df)
+        TrackMatcher.remdup!(output_df, false)
+        # Run testset
         @test TrackMatcher.trim_vec!(collect(1:10), 5) == collect(1:5)
         @test TrackMatcher.trim_vec!(collect(1:10), 11) == collect(1:10)
+        @test size(output_df) == (4, 2)
+        @test output_df.lat == [1.0, nextfloat(1.0), 2.0, 3.0]
+        @test output_df.lon == input_df.lon[[1,3,6,7]]
     end
 end
