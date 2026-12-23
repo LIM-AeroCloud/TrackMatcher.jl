@@ -189,10 +189,10 @@ function CloudSet{T}(
         "roots" => OrderedDict{String,UInt16}(),
         "files" => OrderedDict{String,UInt16}()
     )
-    paths = findfiles!(pathdict, collect(folders), ".mat")
+    paths = findfiles!(folders, _tuple(".mat"))
 
     #* Load cloud tracks from mat files into TrackMatcher in Julia format
-    tracks = load_cloudtracks(paths, pathdict, structname, T)
+    tracks = load_cloudtracks!(pathdict, paths, structname, T)
     isempty(tracks) && return CloudSet{T}()
     # Calculate load time
     tend = Dates.now()

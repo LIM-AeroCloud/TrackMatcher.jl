@@ -45,7 +45,9 @@
     fields
   - Remove dataframe layer in observation data `CLay` and `CPro` and store data in separate fields
   - Rename field `remarks` in `SecondaryMetadata` to `attachments` to signal more flexibility
-  - Refactor internal `findfiles!` function using `scandir` in connection with `sat_datafiles!`
+  - Refactor file loading (affects internal `findfiles!`/`add_file!` functions); internally
+    _TrackMatcher_ works with the whole file path instead of constructing the file path from
+    `root` and the `file`
   - Add additional data checks on instantiation
 - Rename `checkbounds!` to `checklimits!`/`checklimits` to avoid confusion with `checkbounds`
   from Base ([#51])

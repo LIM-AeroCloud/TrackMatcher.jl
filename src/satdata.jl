@@ -4,26 +4,21 @@
 
 """
     load_satdata!(
-        granules::StructArray{SatData{T<:AbstractFloat}},
+        granules::StructArray{SatData{T}},
         file::AbstractString,
-        root::AbstractString,
-        roots::OrderedDict{String,UInt16}=OrderedDict{String,UInt16}(),
-        nfiles::Int=0
-    ) -> Int
+        roots::OrderedDict{String,UInt16}
+    )
 
-Load satellite data from an HDF5 `file` in a specified `root` directory and append it to the
-`granules` array. Save new `roots` to the `roots` dictionary and increment and return the
-file count (`nfiles`) accordingly.
+Load satellite data from an HDF5 `file` and append it to the `granules` array after transforming
+time and coordinates to the TrackMatcher format. Save new `roots` to the `roots` dictionary.
 """
 function load_satdata!(
     granules::StructArray{SatData{T}},
     file::AbstractString,
-    root::AbstractString,
-    roots::OrderedDict{String,UInt16}=OrderedDict{String,UInt16}(),
-    nfiles::Int=0
-)::Int where T<:AbstractFloat
+    roots::OrderedDict{String,UInt16}
+)::Nothing where T<:AbstractFloat
     # Open HDF5 file and read relevant datasets
-    t, lat, lon = h5.h5open(joinpath(root, file), "r") do data
+    t, lat, lon = h5.h5open(file, "r") do data
         read(data, "Profile_UTC_Time")[2, :],
         read(data, "Latitude")[2, :],
         read(data, "Longitude")[2, :]
@@ -31,16 +26,14 @@ function load_satdata!(
     # Convert data to TrackMatcher format
     time = convert_utc.(t)
     lat, lon = convert(Vector{T}, lat), convert(Vector{T}, lon)
+    # Update roots dictionary
+    rootid = get!(roots, dirname(file), length(roots) + 1)
     # Construct sat data and metadata
-    rootid = get(roots, root, UInt16(length(roots) + 1))
     metadata = SatMetadata{T}(time, lat, lon, file, rootid)
     sat = SatData{T}(time, lat, lon, metadata)
-    # Only register root and count the file after successful construction
-    # Validation errors of SatData are handled by the caller
-    haskey(roots, root) || (roots[root] = rootid)
-    nfiles += 1
-    granules[nfiles] = sat
-    return nfiles
+    # Count successfully loaded file
+    push!(granules, sat)
+    return
 end
 
 
@@ -51,13 +44,12 @@ Initialize satellite import by scanning the specified `folders` for HDF5 files a
 categorizing them based on the satellite product `type`. Returns a dictionary containing
 file information for each product type.
 """
-function init_satimport(type::SatProduct, folders::String...)::Tuple{SatProduct,Dict}
+function init_satimport(type::SatProduct, folders::Tuple{Vararg{AbstractString}})
     # Init file dictionary for each product type
     valuedict = Dict(
         "version"=>SortedSet{String}(),
         "resolution"=>SortedSet{String}(),
-        "sources" => OrderedDict{String, Vector{String}}(),
-        "filecount" => 0
+        "sources" => Vector{String}()
     )
     file_dict = Dict(
         unknown => deepcopy(valuedict),
@@ -66,9 +58,10 @@ function init_satimport(type::SatProduct, folders::String...)::Tuple{SatProduct,
         apro => deepcopy(valuedict),
         alay => deepcopy(valuedict)
     )
-    # Scan unique folders with removed duplicates for satellite data files
-    for root in unique(realpath.(folders)), file in scandir(root, ".h5")
-        add_file!(file_dict, file, root)
+    # Scan folders for satellite data files and remove duplicate input
+    files = findfiles!(folders, (".h5",))
+    for file in files
+        add_file!(file_dict, file)
     end
     # Find and return product type with most files
     filter_files(file_dict, type)
@@ -76,12 +69,12 @@ end
 
 
 """
-    add_file!(filedict::Dict, file::String, root::String)
+    add_file!(filedict::Dict, path::String)
 
-Add the given `file` from the `root` directory to the `filedict` under the appropriate
-satellite product type, determined from the file name.
+Add the given `path` to the `filedict` under the appropriate satellite product type
+determined from the file name.
 """
-function add_file!(filedict::Dict, file::String, root::String)
+function add_file!(filedict::Dict, path::String)::Nothing
     regex = r"""
         ^(?:[^_]+_)*?                        # leading tokens, e.g., CAL_LID_L2_ or 1_
         (\d+(?:km|m))?                       # 1: resolution
@@ -92,26 +85,21 @@ function add_file!(filedict::Dict, file::String, root::String)
         (?:_\d+)?                            # file index
         (?:\..*)?$                           # time stamp and extension
     """x
-    matches = match(regex, file)
+    # root, file = splitdir(file)
+    matches = match(regex, basename(path))
+    # Handle unknown file name format
     if isnothing(matches)
-        haskey(filedict[unknown]["sources"], root) || (filedict[unknown]["sources"][root] = String[])
-        push!(filedict[unknown]["sources"][root], file)
-        filedict[unknown]["filecount"] += 1
+        push!(filedict[unknown]["sources"], path)
         return
     end
+    # Derive product type, version, and resolution from file name
     type = isnothing(matches.captures[2]) ? nothing : Symbol(lowercase(matches.captures[2]))
-    product = if !isnothing(type) && type in Symbol.(instances(SatProduct))
-        eval(type)
-    else
-        unknown
-    end
+    product = !isnothing(type) && type in Symbol.(instances(SatProduct)) ? eval(type) : unknown
     captures = map(x -> isnothing(x) ? nothing : String(x), matches.captures)
+    # Add file information to the file dictionary
     !isnothing(captures[1]) && push!(filedict[product]["resolution"], captures[1])
     !isnothing(captures[3]) && push!(filedict[product]["version"], captures[3])
-
-    haskey(filedict[product]["sources"], root) || (filedict[product]["sources"][root] = String[])
-    push!(filedict[product]["sources"][root], file)
-    filedict[product]["filecount"] += 1
+    push!(filedict[product]["sources"], path)
     return
 end
 
@@ -121,37 +109,37 @@ end
         granules::StructArray{SatData{T}},
         product::SatProduct,
         filedict::Dict,
-        roots::OrderedDict{String,UInt16},
+        roots::OrderedDict{UInt16,String},
         t0::DateTime,
         attachments
     ) -> SatSet{T} where T<:AbstractFloat
 
 Create a `SatSet` from the provided `granules` of satellite data and the respective sat set
-metadata from the satellite `product`, the file information `filedict`, root directory mapping
+metadata – the satellite `product`, the file information `filedict`, root directory mapping
 `roots`, start time `t0`, and any additional `attachments`. Return the final `SatSet` object.
 """
 function create_satset(
     granules::StructArray{SatData{T}},
     product::SatProduct,
     filedict::Dict,
-    roots::OrderedDict{String,UInt16},
+    roots::OrderedDict{UInt16,String},
     t0::DateTime,
     attachments
 )::SatSet{T} where T<:AbstractFloat
     # Ensure correct order of granules
     granules = sort(granules)
-    # Return SatSet constructor
+    # Derive covered time span from sat data
     tend = Dates.now()
     date = if isempty(granules)
         (start=DateTime(9999), stop=DateTime(9999))
     else
-        tstart = [granule.metadata.date.start for granule in granules]
-        tstop = [granule.metadata.date.stop for granule in granules]
+        tstart = [meta.date.start for meta in granules.metadata]
+        tstop = [meta.date.stop for meta in granules.metadata]
         (start=minimum(tstart), stop=maximum(tstop))
     end
     # Return SatSet
     return SatSet{T}(granules, SecondaryMetadata{T}(
-        OrderedDict(v => k for (k, v) in roots),
+        roots,
         unbox(filedict["resolution"]),
         product,
         unbox(filedict["version"]),
@@ -201,7 +189,7 @@ function filter_files(filedict::Dict, type::SatProduct)::Tuple{SatProduct,Dict}
     # Auto-detect unknown product types
     if type === unknown
         prods = instances(SatProduct)[2:end]
-        filecounts = [filedict[t]["filecount"] for t in prods]
+        filecounts = [length(filedict[p]["sources"]) for p in prods]
         if all(isequal(0), filecounts)
             @warn "no valid satellite product files found"
             return unknown, filedict[unknown]
@@ -210,13 +198,13 @@ function filter_files(filedict::Dict, type::SatProduct)::Tuple{SatProduct,Dict}
     end
     # Warn about files of other products that will be ignored
     for t in instances(SatProduct)
-        n = filedict[t]["filecount"]
+        n = length(filedict[t]["sources"])
         if t ≠ type && n > 0
             @warn "$n files for $t product ignored"
         end
     end
     # Load selected type
-    n = filedict[type]["filecount"]
+    n = length(filedict[type]["sources"])
     if n > 0
         @info "loading $n $type satellite files"
     else

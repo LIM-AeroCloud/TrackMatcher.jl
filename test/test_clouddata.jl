@@ -16,7 +16,8 @@
     cloud_nothing = CloudSet(joinpath(@__DIR__, "data", "archive"))
     # Test data
     @testset "data integrity" begin
-        @test_throws Base.IOError CloudSet(joinpath(@__DIR__, "data", "foo"))
+        wrong_path = joinpath(@__DIR__, "data", "foo")
+        @test_logs (:error, "'$wrong_path' is not a directory; skipping") CloudSet(wrong_path)
         @test length(cloud.tracks) == 3
         @test cloud.tracks.time[1] isa Vector{<:DateTime}
         @test cloud.tracks.lat[1] isa Vector{<:Float32}

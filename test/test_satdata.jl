@@ -4,16 +4,17 @@
 @testset "read sat data" begin
     # Target files for loading satellite data
     empty_files = String[]
-    cpro_files = [joinpath("Level1", "CPro1.h5"), joinpath("Level1", "Level2", "CPro2.h5")]
-    clay_files = [joinpath("Level1", "CLay.h5")]
-    mixed_files = [joinpath("Level1", "CLay.h5"), joinpath("Level1", "CPro1.h5"),
-        joinpath("Level1", "Level2", "CPro2.h5")]
+    cpro_files = [joinpath("data", "caliop", "correct", "Level1", "CPro1.h5"),
+        joinpath("data", "caliop", "correct", "Level1", "Level2", "CPro2.h5")]
+    clay_files = [joinpath("data", "caliop", "correct", "Level1", "CLay.h5")]
+    mixed_files = [joinpath("data", "caliop", "correct", "Level1", "CLay.h5"),
+        joinpath("data", "caliop", "correct", "Level1", "CPro1.h5"),
+        joinpath("data", "caliop", "correct", "Level1", "Level2", "CPro2.h5")]
 
     # Tests
-    @test TrackMatcher.scandir(joinpath("data", "caliop", "correct"), ".h5") == mixed_files
-    @test TrackMatcher.scandir(joinpath("data", "caliop", "correct"), [".h5"]) == mixed_files
-    @test TrackMatcher.scandir(joinpath("data", "caliop", "correct"), [".h5", ".hdf"]) == mixed_files
-    @test isempty(TrackMatcher.scandir(joinpath("data", "caliop", "no_satdata"), ".h5"))
+    @test TrackMatcher.findfiles!((joinpath("data", "caliop", "correct"),), (".h5",)) == mixed_files
+    @test TrackMatcher.findfiles!((joinpath("data", "caliop", "correct"),), (".h5", ".hdf")) == mixed_files
+    @test isempty(TrackMatcher.findfiles!((joinpath("data", "caliop", "no_satdata"),), (".h5",)))
     @test @test_logs(
         (:info, "satellite data type auto-detected as cpro"),
         (:warn, "the given folder contains 1 non-cpro files which will be ignored"),
@@ -82,6 +83,13 @@ end
             @test sat.metadata.date == (start=DateTime(9999), stop=DateTime(9999))
         end
     end
+    @testset "mixed product folders" begin
+        # Roots of ignored products must not leave gaps in the root ids
+        sat = SatSet(clay_src, cpro_src, type=cpro)
+        @test length(sat.granules) == 7
+        @test sat.metadata.roots == OrderedDict(0x0001 => realpath(cpro_src))
+        @test all(m -> m.root == 0x0001, sat.granules.metadata)
+    end
     @testset "constructors" begin
         sat = SatSet()
         @test isempty(sat)
@@ -120,8 +128,7 @@ end
         valuedict = Dict(
             "version"=>SortedSet{String}(),
             "resolution"=>SortedSet{String}(),
-            "sources" => OrderedDict{String,Vector{String}}(),
-            "filecount" => 0
+            "sources" => Vector{String}()
         )
         file_dict = Dict(
             unknown => deepcopy(valuedict),
@@ -135,29 +142,27 @@ end
         @test TrackMatcher.filter_files(file_dict, clay) == (clay, file_dict[clay])
         granules = copy(sat_cpro.granules)
         append!(granules, granules[1:4])
-        args = cpro, valuedict, OrderedDict{String,UInt16}(), Dates.now(), nothing
+        args = cpro, valuedict, OrderedDict{UInt16,String}(), Dates.now(), nothing
         @test_logs (:warn, "no valid clay satellite files found") TrackMatcher.filter_files(file_dict, clay)
-        @test_logs min_level=Logging.Info TrackMatcher.add_file!(file_dict, "file.h5", "test/data/caliop/naming")
-        @test file_dict[unknown]["filecount"] == 1 &&
-            file_dict[unknown]["sources"]["test/data/caliop/naming"] == ["file.h5"] &&
+        @test_logs min_level=Logging.Info TrackMatcher.add_file!(file_dict, "test/data/caliop/naming/file.h5")
+        @test file_dict[unknown]["sources"] == ["test/data/caliop/naming/file.h5"] &&
             isempty(file_dict[unknown]["resolution"]) && isempty(file_dict[unknown]["version"])
         # File names not matching the naming pattern at all
-        @test_logs min_level=Logging.Info TrackMatcher.add_file!(file_dict, "123.h5", "test/data/caliop/naming")
-        @test file_dict[unknown]["filecount"] == 2 &&
-            file_dict[unknown]["sources"]["test/data/caliop/naming"] == ["file.h5", "123.h5"] &&
+        @test_logs min_level=Logging.Info TrackMatcher.add_file!(file_dict, "test/data/caliop/naming/123.h5")
+        @test file_dict[unknown]["sources"] == ["test/data/caliop/naming/file.h5", "test/data/caliop/naming/123.h5"] &&
             isempty(file_dict[unknown]["resolution"]) && isempty(file_dict[unknown]["version"])
         @test @test_logs (:warn, "4 duplicate granules skipped") begin
             TrackMatcher.create_satset(granules, args...) ==
                 TrackMatcher.create_satset(sat_cpro.granules, args...)
         end
-        TrackMatcher.add_file!(file_dict, "1_05kmCLay_V1-23.h5", "test/data/caliop/CLay")
+        TrackMatcher.add_file!(file_dict, "test/data/caliop/CLay/1_05kmCLay_V1-23.h5")
         @test @test_logs(min_level=Logging.Info,
             (:warn, "2 files for unknown product ignored"),
             (:warn, "1 files for clay product ignored"),
             (:warn, "no valid cpro satellite files found"),
             TrackMatcher.filter_files(file_dict, cpro)
         ) == (cpro, file_dict[cpro])
-        TrackMatcher.add_file!(file_dict, "1_05kmCPro_V1-23.h5", "test/data/caliop/CLay")
+        TrackMatcher.add_file!(file_dict, "test/data/caliop/CLay/1_05kmCPro_V1-23.h5")
         @test @test_logs(min_level=Logging.Info,
             (:warn, "2 files for unknown product ignored"),
             (:warn, "1 files for clay product ignored"),

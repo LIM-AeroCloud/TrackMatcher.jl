@@ -4,54 +4,46 @@
 
 """
     findfiles!(
-        pathdict::OrderedDict{String,OrderedDict},
-        roots::Union{AbstractString,Vector{<:AbstractString}},
-        ext::Union{AbstractString,Vector{<:AbstractString}}
-    ) -> Vector{@NamedTuple{root::String,files::Vector{String}}}
+        roots::Tuple{Vararg{AbstractString}},
+        ext::Tuple{Vararg{AbstractString}}
+    ) -> Vector{String}
 
 Find all files with the given extension(s) `ext` in the given `roots` folder(s) and return a
-vector of named tuples with the root and the found files. Assign a unique ID to each new root
-in `pathdict`.
+vector of file paths.
 """
 function findfiles!(
-    pathdict::OrderedDict{String,OrderedDict},
-    roots::Union{AbstractString,Vector{<:AbstractString}},
-    ext::Union{AbstractString,Vector{<:AbstractString}}
-)::Vector{@NamedTuple{root::String,files::Vector{String}}}
-    paths = @NamedTuple{root::String,files::Vector{String}}[]
-    roots isa Vector || (roots = [roots])
+    roots::Tuple{Vararg{AbstractString}},
+    ext::Tuple{Vararg{AbstractString}}
+)::Vector{String}
+    paths = String[]
+    # Remove duplicate roots
+    len = length(roots)
+    roots = unique(roots)
+    dup = len - length(roots)
+    dup > 0 && @warn("removed $dup duplicate roots from input")
+    # Find input files in all root directories
     for root in roots
-        files = scandir(root, ext)
-        haskey(pathdict["roots"], root) || (pathdict["roots"][root] = length(pathdict["roots"]) + 1)
-        for file in files
-            haskey(pathdict["files"], file) || (pathdict["files"][file] = length(pathdict["files"]) + 1)
+        isdir(root) || (@error "'$root' is not a directory; skipping"; continue)
+        # Scan directory recursively for files with given extension(s)
+        for (path, _, files) in walkdir(root)
+            datafiles = filter(e -> any(endswith.(e, ext)), files)
+            isempty(datafiles) && continue
+            append!(paths, joinpath.(path, datafiles))
         end
-        push!(paths, (; root, files))
     end
     return paths
 end
 
 
 """
-    scandir(root::AbstractString, ext::Union{AbstractString,Vector{<:AbstractString}}) -> Vector{String}
+    _tuple(s::AbstractString)
+    _tuple(s::Vector{<:AbstractString})
 
-Scan `root` recursively for any files with the given extension(s) `ext` and return a vector of
-strings with file paths relative to `root`.
+Convert the given `String` or `Vector{<:AbstractString}` to a `Tuple` of strings.
 """
-function scandir(root::AbstractString, ext::Union{AbstractString,Vector{<:AbstractString}})::Vector{String}
-    # Setup
-    ext isa Vector || (ext = [ext])
-    root = realpath(root) # ℹ ensures path exists
-    datafiles = String[]
-    # Scan directory recursively for files with given extension(s)
-    for (path, _, files) in walkdir(root)
-        rpath = relpath(path, root)
-        rpath == "." && (rpath = "")
-        append!(datafiles, filter(e -> splitext(e)[2] in ext, joinpath.(rpath, files)))
-    end
-    # Return found data files
-    return datafiles
-end
+function _tuple end
+_tuple(s::AbstractString) = (s,)
+_tuple(s::Vector{<:AbstractString}) = Tuple(s)
 
 
 """

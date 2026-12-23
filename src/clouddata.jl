@@ -1,14 +1,21 @@
 ### Routines related to loading cloud track data
 
 """
-    load_cloudtracks(files::String...; Float::DataType=Float32)
+    load_cloudtracks!(
+        pathdict::OrderedDict{String,OrderedDict},
+        paths::Vector{String},
+        structname::String="filtered_trajectories",
+        Float::DataType=Float32
+    )
 
-Load cloud track data from mat `files` and store in Julia format as `CloudTrack` structs.
+Load cloud track data from mat files in the given `paths` and store in Julia format as
+`CloudTrack` structs. Mat file data can be accessed via the top-layer `structname`.
 Set the floating point precision to `Float` (default: `Float32`).
+The root and file name mappings for new files is updated in the `pathdict`.
 """
-function load_cloudtracks(
-    paths::Vector{@NamedTuple{root::String,files::Vector{String}}},
+function load_cloudtracks!(
     pathdict::OrderedDict{String,OrderedDict},
+    paths::Vector{String},
     structname::String="filtered_trajectories",
     Float::DataType=Float32
 )
@@ -16,13 +23,13 @@ function load_cloudtracks(
     cloudtracks = StructArray{CloudData{Float}}(undef, 0)
     id = Int32(0)
     # Loop over all mat files
-    ntracks = sum(length.(getfield.(paths, :files)))
+    ntracks = length(paths)
     prog = pm.Progress(ntracks, desc="load cloud tracks...", enabled=progress_enabled())
-    for path in paths, file in path.files
+    for file in paths
         # Read data from mat files
-        tracks = matread(file, path.root, structname, Float)
+        tracks = matread(file, structname, Float)
         # Store data in Julia format as Vector of CloudTrack structs
-        matsave!(cloudtracks, tracks, id, pathdict, file, path.root, Float)
+        matsave!(cloudtracks, pathdict, tracks, id, file, Float)
         pm.next!(prog)
     end #loop over files
     pm.finish!(prog)
@@ -32,14 +39,14 @@ end #function load_cloudtracks
 
 
 """
-    matread(file::AbstractString, root::AbstractString, structname::String="cloud", Float::DataType=Float32)
+    matread(file::AbstractString, structname::String="cloud", Float::DataType=Float32)
 
-Read cloud track data from a mat `file` in `root`. The saved struct has the top level `structname`.
+Read cloud track data from a mat `file`. The saved struct has the top level `structname`.
 For floats, the precision defined by `Float` is used (default: `Float32`).
 """
-function matread(file::AbstractString, root::AbstractString, structname::String="cloud", Float::DataType=Float32)
+function matread(file::AbstractString, structname::String="cloud", Float::DataType=Float32)
     # Read data from mat file
-    data = MAT.matread(joinpath(root, file))
+    data = MAT.matread(file)
     # Setup named tuple with time and lat/lon data
     records = length(data[structname]["timestamp"])
     tracks = (time = Vector{Vector{DateTime}}(), lat = Vector{Vector{Float}}(), lon = Vector{Vector{Float}}())
@@ -63,25 +70,23 @@ end
 """
     matsave!(
         tracks::StructArray{<:CloudData},
+        pathdict::OrderedDict,
         trackdata::NamedTuple{(:time,:lat,:lon)},
         id::Int32,
-        pathdict::OrderedDict,
         file::AbstractString,
-        root::AbstractString,
         Float::DataType=Float32
     )
 
 Append the vector with cloud `tracks` by timestamps `t` and coordinates `lat` and `lon` from
 `trackdata` using the floating point precision set by `Float` (default: `Float32`). Pass on
-`id`, `file`, and `root` to the metadata with the help of the `pathdict`.
+`id` and `file` to the metadata and update file name and root mappings in `pathdict`.
 """
 function matsave!(
     tracks::StructArray{<:CloudData},
+    pathdict::OrderedDict,
     trackdata::NamedTuple{(:time,:lat,:lon)},
     id::Int32,
-    pathdict::OrderedDict,
     file::AbstractString,
-    root::AbstractString,
     Float::DataType=Float32
 )::Nothing
     # Transform MATLAB data into Julia Format and store as CloudTrack struct in a vector
@@ -94,9 +99,13 @@ function matsave!(
         )
         flex, use_lon = preptrack!(data)
         isempty(flex) && continue
+        # Update root and file IDs in pathdict
+        filename, dir = splitdir(file)
+        rootid = get!(pathdict["roots"], dir, length(pathdict["roots"])+1)
+        fileid = get!(pathdict["files"], filename, length(pathdict["files"])+1)
         id += Int32(1)
         push!(tracks, CloudData{Float}(data, CloudMetadata{Float}(
-            data, id, flex, use_lon, pathdict["roots"][root], pathdict["files"][file]
+            data, id, flex, use_lon, rootid, fileid
         )))
     end
     return

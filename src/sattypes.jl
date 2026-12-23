@@ -37,6 +37,8 @@ struct SatMetadata{T<:AbstractFloat} <: SatTrack{T}
             inrange(area.elonmin, area.elonmax, T(0), T(180)) &&
             inrange(area.wlonmin, area.wlonmax, T(-180), T(0)) ||
             throw(ArgumentError("SatMetadata area is out of range or inconsistent in $file: $area"))
+        file == basename(file) ||
+            throw(ArgumentError("file must not contain a path SatMetadata: $file"))
         new{T}(date, area, file, root)
     end
 end
@@ -51,7 +53,7 @@ function SatMetadata{T}(
 ) where T<:AbstractFloat
     elonmin, elonmax, wlonmin, wlonmax = lonextrema(lon)
     area = (latmin=minimum(lat), latmax=maximum(lat), elonmin, elonmax, wlonmin, wlonmax)
-    SatMetadata{T}((start=date[begin], stop=date[end]), area, file, root)
+    SatMetadata{T}((start=date[begin], stop=date[end]), area, basename(file), root)
 end
 
 #* Constructor for empty SatMetadata
@@ -246,7 +248,7 @@ See also: [`SatTrack`](@ref), [`SatData`](@ref), and [`SecondaryMetadata`](@ref)
 ## Instantiation
 
     function SatSet{T}(
-        folders::String...;
+        folders::AbstractString...;
         type::SatProduct = unknown,
         attachments = nothing
     ) -> SatSet{T} where T<:AbstractFloat
@@ -281,32 +283,32 @@ end
 
 #* Main constructor for SatSet
 function SatSet{T}(
-    folders::String...;
+    folders::AbstractString...;
     type::SatProduct = unknown,
     attachments = nothing
 )::SatSet{T} where T<:AbstractFloat
     # Scan folders for satellite data files
     # Note: parse_metadata is only needed with #112, currently the file name can be used
     t0 = Dates.now()
-    product, filedict = init_satimport(type, folders...)
+    product, filedict = init_satimport(type, folders)
     # Init loop over files
-    total_files = filedict["filecount"]
-    nfiles = 0
-    granules = StructArray{SatData{T}}(undef, total_files)
+    total_files = length(filedict["sources"])
+    granules = StructArray{SatData{T}}(undef, 0)
     roots = OrderedDict{String,UInt16}()
+    sizehint!(granules, total_files)
     progress = pm.Progress(total_files; desc="Loading satellite data... ", enabled=progress_enabled())
     # Loop over found files and load data
-    for root in keys(filedict["sources"]), file in filedict["sources"][root]
+    for file in filedict["sources"]
         try
-            nfiles = load_satdata!(granules, file, root, roots, nfiles)
+            load_satdata!(granules, file, roots)
         catch e
             @warn "read error; data skipped" file exception=(e, catch_backtrace())
         end
         pm.next!(progress)
     end
     pm.finish!(progress)
-    # Drop preallocated slots of skipped files
-    resize!(granules, nfiles)
+    # Swap keys and values in roots dictionary for final lookup table
+    roots = OrderedDict(v => k for (k, v) in roots)
     # Create and return SatSet from loaded granules
     create_satset(granules, product, filedict, roots, t0, attachments)
 end

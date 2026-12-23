@@ -416,7 +416,6 @@ function FlightSet{T}(;
     delim::Union{Nothing,Char,String}=nothing,
     attachments=nothing
 ) where T<:AbstractFloat
-
     # Return empty FlightSet, if no folders are passed to constructor
     all(isempty.([volpe, flightaware, webdata])) &&
         return FlightSet{T}(
@@ -432,14 +431,14 @@ function FlightSet{T}(;
         "files" => OrderedDict{String,UInt16}()
     )
     # VOLPE AEDT dataset
-    files = findfiles!(pathdict, volpe, ".csv")
-    volpe = load_volpe(files, pathdict, altmin, T)
+    volpefiles = findfiles!(_tuple(volpe), _tuple(".csv"))
+    volpe = load_volpe!(pathdict, volpefiles, altmin, T)
     # FlightAware commercial dataset
-    files = findfiles!(pathdict, flightaware, ".csv")
-    flightaware = load_flightaware(files, pathdict, altmin, T)
+    fafiles = findfiles!(_tuple(flightaware), _tuple(".csv"))
+    flightaware = load_flightaware!(pathdict, fafiles, altmin, T)
     # FlightAware web content
-    files = findfiles!(pathdict, webdata, [".tsv", ".txt", ".dat"])
-    webdata = load_webdata(files, pathdict, altmin, T, delim)
+    webfiles = findfiles!(_tuple(webdata), (".tsv", ".txt", ".dat"))
+    webdata = load_webdata!(pathdict, webfiles, altmin, T, delim)
     # Determine overall time range of database from all flight tracks
     tmin, tmax = if isempty([volpe; flightaware; webdata])
         tstart, tstart
