@@ -24,6 +24,7 @@ include("test_satdata.jl")
 with_logger(testing_logger) do
     @info "Running tests on data processing"
 end
+include("test_datachecks.jl")
 include("test_lidar.jl")
 include("test_dataprocessing.jl")
 

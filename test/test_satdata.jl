@@ -83,12 +83,33 @@ end
             @test sat.metadata.date == (start=DateTime(9999), stop=DateTime(9999))
         end
     end
-    @testset "mixed product folders" begin
-        # Roots of ignored products must not leave gaps in the root ids
+    @testset "mixed satellite data" begin
+        #* Mixed satellite products
         sat = SatSet(clay_src, cpro_src, type=cpro)
         @test length(sat.granules) == 7
         @test sat.metadata.roots == OrderedDict(0x0001 => realpath(cpro_src))
         @test all(m -> m.root == 0x0001, sat.granules.metadata)
+        #* Multiple satellite file versions
+        # Same granule time in two versions: the higher version is kept and both versions are reported
+        versions_src = joinpath(@__DIR__, "data", "caliop", "versions", "CPro")
+        sat = @test_logs(
+            (:info, "loading 8 cpro satellite files"),
+            (:warn, "1 duplicate granules skipped"),
+            (:warn, "duplicate granules differ in file names (different product versions?); last one kept"),
+            match_mode=:any,
+            SatSet(cpro_src, versions_src, type=cpro)
+        )
+        @test length(sat.granules) == 7
+        @test sat.metadata.version == SortedSet(["1-23", "3-21"])
+        @test sat.metadata.roots == OrderedDict(0x0001 => realpath(cpro_src), 0x0002 => realpath(versions_src))
+        kept = filter(m -> m.date == sat.granules.metadata[2].date, sat.granules.metadata)
+        @test basename.(getfield.(kept, :file)) == ["2_05kmCPro_V3-21.h5"]
+
+        # Verify that promotion constructors do not modify the original version set
+        sat64 = SatSet{Float64}(sat)
+        @test sat.metadata.version == sat64.metadata.version
+        @test sat.metadata.version !== sat64.metadata.version
+        @test typeof(sat.metadata.version) == typeof(sat64.metadata.version)
     end
     @testset "constructors" begin
         sat = SatSet()

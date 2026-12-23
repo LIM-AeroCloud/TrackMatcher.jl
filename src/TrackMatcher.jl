@@ -272,11 +272,10 @@ export DataSet, Data, MeasuredSet, MeasuredData, ComputedSet, PrimarySet, Second
        FlightTrack, CloudTrack, SatTrack, FlightData, CloudData, SatData,
        CLay, CPro, IntersectionSet, XSet, Intersection, XData, XObservation, XAccuracy, #APro, ALay,
        FlightMetadata, CloudMetadata, PrimaryMetadata, SatMetadata, SecondaryMetadata, XMetadata,
-       AerosolType, CloudType, SkyCondition, invalid, clear, cloud, aerosol, stratospheric,
-       surface, subsurface, no_signal, AerosolType, undetermined, marine, dust, polluted, remote,
-       polluted_dust, smoke, other, CloudType, low_trasparent, low_opaque, transition_sc,
-       cu, ac, as, ci, cb, SatProduct, unknown, clay, cpro, apro, alay,
-       parse_satmetadata
+       parse_satmetadata, AerosolType, CloudType, SkyCondition, invalid, clear, cloud, aerosol,
+       stratospheric, surface, subsurface, no_signal, AerosolType, undetermined, marine, dust,
+       polluted, remote, polluted_dust, smoke, other, CloudType, low_trasparent, low_opaque,
+       transition_sc, cu, ac, as, ci, cb, SatProduct, unknown, clay, cpro
 
 
 ## Source files
