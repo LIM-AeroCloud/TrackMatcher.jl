@@ -27,9 +27,7 @@ DataSet──Data
 │ │     └─SatMetadata
 │ └─ObservationSet
 │   ├─CPro
-│   ├─CLay
-│   ├─APro
-│   └─ALay
+│   └─CLay
 └─ComputedSet
   └─IntersectionSet──XSet
     ├─XMetadata
@@ -168,16 +166,6 @@ DataSet──Data
 ### CLay
 
 - concrete type holding CALIOP cloud layer data
-
-
-### APro
-
-- concrete type holding CALIOP aerosol profile data
-
-
-### ALay
-
-- concrete type holding CALIOP aerosol layer data
 
 
 ### ComputedSet

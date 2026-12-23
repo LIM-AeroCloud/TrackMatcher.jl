@@ -172,6 +172,26 @@ Or use the unmodified constructor.
 struct CloudSet{T<:AbstractFloat} <: PrimarySet{T}
     tracks::StructArray{CloudData{T}}
     metadata::PrimaryMetadata{T}
+
+    #* Internal constructor with data checks
+    function CloudSet{T}(
+        tracks::StructArray{CloudData{T}},
+        metadata::PrimaryMetadata{T}
+    ) where T<:AbstractFloat
+        # Every track must reference a root path and file known to the lookup table
+        all(track.metadata.root in keys(metadata.lookup["roots"]) for track in tracks) ||
+            throw(ArgumentError(
+                "missing root id mappings for CloudSet granules in metadata.lookup[\"roots\"]"
+            ))
+        all(track.metadata.file in keys(metadata.lookup["files"]) for track in tracks) ||
+            throw(ArgumentError(
+                "missing file id mappings for CloudSet granules in metadata.lookup[\"files\"]"
+            ))
+        # Track time spans must be ordered (start before stop)
+        all(track.metadata.date.start ≤ track.metadata.date.stop for track in tracks) ||
+            throw(ArgumentError("CloudSet track stop times must not precede start times"))
+        new{T}(tracks, metadata)
+    end
 end
 
 #* Main constructor for `CloudSet` with folder paths to mat files

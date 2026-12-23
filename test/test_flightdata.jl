@@ -77,6 +77,20 @@
             @test primmeta isa PrimaryMetadata{Float32}
             @test flightmeta isa FlightMetadata{Float32}
             @test isempty(flightmeta.id)
+            # Inner FlightSet constructor checks for missing mappings
+            lookup = OrderedDict{String,AbstractDict}("sources" => OrderedDict("V" => "VOLPE"),
+                "roots" => OrderedDict{UInt16,String}(), "files" => OrderedDict{UInt16,String}())
+            meta = PrimaryMetadata{Float32}(flight.metadata.altmin, flight.metadata.date, lookup,
+                flight.metadata.created, flight.metadata.loadtime, nothing)
+            @test_throws ArgumentError FlightSet{Float32}(copy(flight.volpe), copy(flight.flightaware),
+                copy(flight.webdata), meta)
+            # Valid roots but missing file ids
+            files_missing = OrderedDict{String,AbstractDict}("sources" => OrderedDict("V" => "VOLPE"),
+                "roots" => flight.metadata.lookup["roots"], "files" => OrderedDict{UInt16,String}())
+            meta = PrimaryMetadata{Float32}(flight.metadata.altmin, flight.metadata.date, files_missing,
+                flight.metadata.created, flight.metadata.loadtime, nothing)
+            @test_throws ArgumentError FlightSet{Float32}(copy(flight.volpe), copy(flight.flightaware),
+                copy(flight.webdata), meta)
         end
     end
     @testset "FlightAware" begin

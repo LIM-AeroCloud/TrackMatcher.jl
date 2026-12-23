@@ -75,5 +75,16 @@
         @test cloudtrack == track
         @test cloudtrack.lat isa Vector{Float32} && cloudtrack.lon isa Vector{Float32}
         @test primmeta isa PrimaryMetadata{Float32}
+        # Inner CloudSet constructor checks
+        lookup = OrderedDict{String,AbstractDict}("roots" => OrderedDict{UInt16,String}())
+        meta = PrimaryMetadata{Float32}(0, cloud.metadata.date, lookup,
+            cloud.metadata.created, cloud.metadata.loadtime, nothing)
+        @test_throws ArgumentError CloudSet{Float32}(copy(cloud.tracks), meta)
+        # Valid roots but missing file ids
+        files_missing = OrderedDict{String,AbstractDict}("roots" => cloud.metadata.lookup["roots"],
+            "files" => OrderedDict{UInt16,String}())
+        meta = PrimaryMetadata{Float32}(0, cloud.metadata.date, files_missing,
+            cloud.metadata.created, cloud.metadata.loadtime, nothing)
+        @test_throws ArgumentError CloudSet{Float32}(copy(cloud.tracks), meta)
     end
 end

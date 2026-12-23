@@ -54,9 +54,7 @@ function init_satimport(type::SatProduct, folders::Tuple{Vararg{AbstractString}}
     file_dict = Dict(
         unknown => deepcopy(valuedict),
         cpro => deepcopy(valuedict),
-        clay => deepcopy(valuedict),
-        apro => deepcopy(valuedict),
-        alay => deepcopy(valuedict)
+        clay => deepcopy(valuedict)
     )
     # Scan folders for satellite data files and remove duplicate input
     files = findfiles!(folders, (".h5",))
@@ -192,7 +190,11 @@ function filter_files(filedict::Dict, type::SatProduct)::Tuple{SatProduct,Dict}
         filecounts = [length(filedict[p]["sources"]) for p in prods]
         if all(isequal(0), filecounts)
             @warn "no valid satellite product files found"
-            return unknown, filedict[unknown]
+            return unknown, Dict(
+                "version"=>SortedSet{String}(),
+                "resolution"=>SortedSet{String}(),
+                "sources" => Vector{String}()
+            )
         end
         type = prods[argmax(filecounts)]
     end

@@ -133,16 +133,14 @@ end
         file_dict = Dict(
             unknown => deepcopy(valuedict),
             cpro => deepcopy(valuedict),
-            clay => deepcopy(valuedict),
-            apro => deepcopy(valuedict),
-            alay => deepcopy(valuedict)
+            clay => deepcopy(valuedict)
         )
         @test TrackMatcher.filter_files(file_dict, unknown) == (unknown, file_dict[unknown])
         @test TrackMatcher.filter_files(file_dict, cpro) == (cpro, file_dict[cpro])
         @test TrackMatcher.filter_files(file_dict, clay) == (clay, file_dict[clay])
         granules = copy(sat_cpro.granules)
         append!(granules, granules[1:4])
-        args = cpro, valuedict, OrderedDict{UInt16,String}(), Dates.now(), nothing
+        args = cpro, valuedict, sat_cpro.metadata.roots, Dates.now(), nothing
         @test_logs (:warn, "no valid clay satellite files found") TrackMatcher.filter_files(file_dict, clay)
         @test_logs min_level=Logging.Info TrackMatcher.add_file!(file_dict, "test/data/caliop/naming/file.h5")
         @test file_dict[unknown]["sources"] == ["test/data/caliop/naming/file.h5"] &&
@@ -155,6 +153,8 @@ end
             TrackMatcher.create_satset(granules, args...) ==
                 TrackMatcher.create_satset(sat_cpro.granules, args...)
         end
+        @test_throws ArgumentError TrackMatcher.create_satset(sat_cpro.granules, cpro, valuedict,
+            OrderedDict{UInt16,String}(), Dates.now(), nothing)
         TrackMatcher.add_file!(file_dict, "test/data/caliop/CLay/1_05kmCLay_V1-23.h5")
         @test @test_logs(min_level=Logging.Info,
             (:warn, "2 files for unknown product ignored"),

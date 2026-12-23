@@ -401,6 +401,21 @@ struct FlightSet{T<:AbstractFloat} <: PrimarySet{T}
         deleteat!(volpe, findall(data -> data.metadata.source ≠ "V", volpe))
         deleteat!(flightaware, findall(data -> data.metadata.source ≠ "FA", flightaware))
         deleteat!(webdata, findall(data -> data.metadata.source ≠ "W", webdata))
+        # Every track must reference a root path and file known to the lookup table
+        all(data.metadata.root in keys(metadata.lookup["roots"])
+            for data in Iterators.flatten((volpe, flightaware, webdata))) ||
+            throw(ArgumentError(
+                "missing root id mappings for FlightSet granules in metadata.lookup[\"roots\"]"
+            ))
+        all(data.metadata.file in keys(metadata.lookup["files"])
+            for data in Iterators.flatten((volpe, flightaware, webdata))) ||
+            throw(ArgumentError(
+                "missing file id mappings for FlightSet granules in metadata.lookup[\"files\"]"
+            ))
+        # Track time spans must be ordered (start before stop)
+        all(data.metadata.date.start ≤ data.metadata.date.stop
+            for data in Iterators.flatten((volpe, flightaware, webdata))) ||
+            throw(ArgumentError("FlightSet track stop times must not precede start times"))
 
         # Instantiate new struct
         new{T}(volpe, flightaware, webdata, metadata)

@@ -276,6 +276,9 @@ struct SatSet{T<:AbstractFloat} <: SecondarySet{T}
             throw(ArgumentError("SatSet granule stop times must not precede start times"))
         all(>(Dates.Millisecond(0)), diff(tstart)) && all(>(Dates.Millisecond(0)), diff(tstop)) ||
             throw(ArgumentError("SatSet granules must be sorted by time without duplicates"))
+        # Every granule must reference a root path known to the metadata (used for lookups in get_satdata)
+        all(m.root in keys(metadata.roots) for m in granules.metadata) ||
+            throw(ArgumentError("missing root id mappings for SatSet granules in metadata.roots"))
         new{T}(granules, metadata)
     end
 end

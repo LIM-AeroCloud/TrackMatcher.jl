@@ -96,13 +96,9 @@ end
 - `unknown (0)` (unknown satellite product)
 - `clay (1)` (CAL_LID_L2_05kmALay)
 - `cpro (2)` (CPro)
-- `apro (3)` (APro)
-- `alay (4)` (ALay)
 """
 @enum SatProduct::UInt16 begin
     unknown
     cpro
     clay
-    apro
-    alay
 end
