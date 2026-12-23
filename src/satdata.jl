@@ -237,7 +237,7 @@ return it as an `OrderedDict`.
 function parse_satmetadata(f::h5.File, attr::String="coremetadata")::OrderedDict
     # Read metadata from the HDF5 attribute and store in array of Strings without whitespace
     meta = h5.read_attribute(f, attr)
-    lines = split(replace(meta, " " => ""), '\n')
+    lines = split(meta, '\n', keepempty=false) .|> strip
     # Init loop over metadata
     i = 1
     metadata, keys = OrderedDict(), String[]
@@ -245,10 +245,9 @@ function parse_satmetadata(f::h5.File, attr::String="coremetadata")::OrderedDict
     while i ≤ length(lines)
         # Get current line, skip empty exit on END
         line = lines[i]
-        isempty(line) && (i += 1; continue)
         line == "END" && break
         # Parse key, value pairs
-        data = split(line, "=")
+        data = split(line, "=", limit=2) .|> strip
         key, value = length(data) == 2 ? data : ("", data)
         if key == "GROUP"
             # Add new section to dict for groups
@@ -291,13 +290,13 @@ function save_object(
 )::Int
     # Init loop over object
     key, value = "", ""
-    last_index = findfirst(isequal("END_OBJECT="*obj_value), lines)
+    last_index = i + findfirst(startswith("END_OBJECT"), lines[i+2:end])
     while key ≠ "END_OBJECT" && value ≠ obj_value
         # Set line counter and skip empty lines
         i += 1
         isempty(lines[i]) && continue
         # Process key/value pairs
-        key, value = split(lines[i], "=")
+        key, value = split(lines[i], "=", limit=2) .|> strip
         if key == "NUM_VAL"
             # Only parse scalar values
             len = tryparse(Int, value)
@@ -310,7 +309,7 @@ function save_object(
             value = if startswith(value, "\"")
                 value = strip(value, '"')
                 try
-                    DateTime(value[1:(end-1)], Dates.dateformat"y-m-dTH:M:S")
+                    DateTime(strip(value, 'Z'), Dates.dateformat"y-m-dTH:M:S")
                 catch
                     value
                 end
