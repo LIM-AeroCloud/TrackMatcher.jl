@@ -178,14 +178,17 @@ struct CloudSet{T<:AbstractFloat} <: PrimarySet{T}
         tracks::StructArray{CloudData{T}},
         metadata::PrimaryMetadata{T}
     ) where T<:AbstractFloat
+        # All track IDs must be unique
+        allunique(meta.id for meta in tracks.metadata) ||
+            throw(ArgumentError("CloudSet track IDs must be unique"))
         # Every track must reference a root path and file known to the lookup table
         all(track.metadata.root in keys(metadata.lookup["roots"]) for track in tracks) ||
             throw(ArgumentError(
-                "missing root id mappings for CloudSet granules in metadata.lookup[\"roots\"]"
+                "missing root ID mappings for CloudSet granules in metadata.lookup[\"roots\"]"
             ))
         all(track.metadata.file in keys(metadata.lookup["files"]) for track in tracks) ||
             throw(ArgumentError(
-                "missing file id mappings for CloudSet granules in metadata.lookup[\"files\"]"
+                "missing file ID mappings for CloudSet granules in metadata.lookup[\"files\"]"
             ))
         # Track time spans must be ordered (start before stop)
         all(track.metadata.date.start ≤ track.metadata.date.stop for track in tracks) ||

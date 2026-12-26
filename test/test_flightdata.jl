@@ -91,6 +91,24 @@
                 flight.metadata.created, flight.metadata.loadtime, nothing)
             @test_throws ArgumentError FlightSet{Float32}(copy(flight.volpe), copy(flight.flightaware),
                 copy(flight.webdata), meta)
+            # Test corrections of wrongly saved flight types
+            flight_all = FlightSet(
+                volpe=joinpath(@__DIR__, "data", "volpe"),
+                flightaware=joinpath(@__DIR__, "data", "archive", "new"),
+                webdata=joinpath(@__DIR__, "data", "webdata", "ok")
+            )
+            flights_volpe = StructArray([flight_all.volpe...; flight_all.flightaware[1]])
+            flights_fa = StructArray([flight_all.flightaware...; flight_all.webdata[1:2]...])
+            flights_web = StructArray([flight_all.webdata...; flight_all.volpe...])
+            flight_all = @test_logs(
+                (:warn, "removing 1 non-VOLPE entries from volpe dataset"),
+                (:warn, "removing 2 non-FlightAware entries from flightaware dataset"),
+                (:warn, "removing 3 non-WebData entries from webdata dataset"),
+                FlightSet{Float32}(flights_volpe, flights_fa, flights_web, flight_all.metadata)
+            )
+            @test length(flight_all.volpe) == 3
+            @test length(flight_all.flightaware) == 3
+            @test length(flight_all.webdata) == 3
         end
     end
     @testset "FlightAware" begin
@@ -111,44 +129,53 @@
     end
     @testset "web data" begin
         # Load web data
-        web, webok = nothing, nothing
+        web_ok, web_incorrect, web_delim = nothing, nothing, nothing
         @testset "error handling and logs" begin
             # Test that loading files with incorrect names produces warnings and skips data
-            web = @test_logs(
-                (:error, r"Unable to parse date. Data skipped."),
+            web_incorrect = @test_logs(
+                (:error, "Unable to parse date. Data skipped."),
                 (:error, r"Unknown file format"),
                 (:warn, r"Unknown time zone."),
                 (:warn, r"Unknown time zone format"),
-                (:error, r"Invalid file name format. Data skipped."),
-                (:error, r"Error reading file. Try to specify column delimiter. Data skipped."),
+                (:error, "Invalid file name format. Data skipped."),
+                (:error, r"Error reading file. Try to specify column delimiter"),
                 (:info, r"FlightSet loaded"),
-                FlightSet(webdata=joinpath(@__DIR__, "data", "webdata"))
+                FlightSet(webdata=[
+                    joinpath(@__DIR__, "data", "webdata", "incorrect"),
+                    joinpath(@__DIR__, "data", "webdata", "delim"),
+                ])
             )
-            webok = @test_logs(
+            web_ok = @test_logs(
                 (:info, r"FlightSet loaded"),
-                FlightSet(webdata=joinpath(@__DIR__, "data", "webdata", "ok"), delim='\t')
+                FlightSet(webdata=joinpath(@__DIR__, "data", "webdata", "ok"))
+            )
+            web_delim = @test_logs(
+                (:info, r"FlightSet loaded"),
+                FlightSet(webdata=joinpath(@__DIR__, "data", "webdata", "delim"), delim='\t')
             )
         end
         # Test data integrity and metadata
         @testset "data integrity and metadata" begin
-            @test length(web.webdata) == 4
-            @test isempty(web.volpe) && isempty(web.flightaware)
-            @test length(webok.webdata) == 3
-            @test minimum(skipmissing([webok.webdata.alt...;])) ≥ 5000
-            @test webok.webdata.lat isa Vector{<:Vector{Float32}} &&
-                webok.webdata.lon isa Vector{<:Vector{Float32}} &&
-                webok.webdata.alt isa Vector{<:Vector{<:Union{Missing,Float32}}}
-            @test webok.webdata.lat isa Vector{<:Vector{Float32}} &&
-                webok.webdata.lon isa Vector{<:Vector{Float32}} &&
-                webok.webdata.alt isa Vector{<:Vector{<:Union{Missing,Float32}}}
-            @test web.webdata.metadata[1].flight_num == "ABC123"
-            @test web.webdata.metadata[1].route.orig == "ABCD" && web.webdata.metadata[1].route.dest == "EFGH"
+            @test length(web_incorrect.webdata) == 2
+            @test isempty(web_incorrect.volpe) && isempty(web_incorrect.flightaware)
+            @test length(web_ok.webdata) == 3
+            @test minimum(skipmissing([web_ok.webdata.alt...;])) ≥ 5000
+            @test web_delim.webdata[1] == web_ok.webdata[2]
+            @test web_ok.webdata.lat isa Vector{<:Vector{Float32}} &&
+                web_ok.webdata.lon isa Vector{<:Vector{Float32}} &&
+                web_ok.webdata.alt isa Vector{<:Vector{<:Union{Missing,Float32}}}
+            @test web_delim.webdata.lat isa Vector{<:Vector{Float32}} &&
+                web_delim.webdata.lon isa Vector{<:Vector{Float32}} &&
+                web_delim.webdata.alt isa Vector{<:Vector{<:Union{Missing,Float32}}}
+            @test web_incorrect.webdata.metadata[1].flight_num == "ABC123"
+            @test web_incorrect.webdata.metadata[1].route.orig == "ABCD" &&
+                web_incorrect.webdata.metadata[1].route.dest == "EFGH"
 
-            @test webok.webdata.metadata[1].date.start == DateTime(2010, 6, 6, 7, 40, 40) &&
-                webok.webdata.metadata[1].date.stop == DateTime(2010, 6, 6, 12, 36, 29)
-            @test web.webdata.metadata[1].date.start ==
+            @test web_ok.webdata.metadata[1].date.start == DateTime(2010, 6, 6, 7, 40, 40) &&
+                web_ok.webdata.metadata[1].date.stop == DateTime(2010, 6, 6, 12, 36, 29)
+            @test web_incorrect.webdata.metadata[1].date.start ==
                 DateTime(ZonedDateTime(2016, 09, 24, 2, 28, 41, localzone()), UTC) &&
-                web.webdata.metadata[1].date.stop ==
+                web_incorrect.webdata.metadata[1].date.stop ==
                 DateTime(ZonedDateTime(2016, 09, 24, 7, 27, 07, localzone()), UTC)
         end
     end

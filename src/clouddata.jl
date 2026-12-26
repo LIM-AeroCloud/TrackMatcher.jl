@@ -21,7 +21,6 @@ function load_cloudtracks!(
 )
     # Initialise
     cloudtracks = StructArray{CloudData{Float}}(undef, 0)
-    id = Int32(0)
     # Loop over all mat files
     ntracks = length(paths)
     prog = pm.Progress(ntracks, desc="load cloud tracks...", enabled=progress_enabled())
@@ -29,6 +28,7 @@ function load_cloudtracks!(
         # Read data from mat files
         tracks = matread(file, structname, Float)
         # Store data in Julia format as Vector of CloudTrack structs
+        id = Int32(length(cloudtracks))
         matsave!(cloudtracks, pathdict, tracks, id, file, Float)
         pm.next!(prog)
     end #loop over files

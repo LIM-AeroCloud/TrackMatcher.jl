@@ -133,14 +133,14 @@
         @test mdata.flight.volpe isa StructArray{FlightData{Float32}} && length(mdata.flight.volpe) == 3
         @test mdata.flight.flightaware isa StructArray{FlightData{Float32}} && isempty(mdata.flight.flightaware)
         @test mdata.flight.webdata isa StructArray{FlightData{Float32}} && isempty(mdata.flight.webdata)
-        @test mdata.cloud.tracks isa StructArray{CloudData{Float32}} && length(mdata.cloud.tracks) == 3
+        @test mdata.cloud.tracks isa StructArray{CloudData{Float32}} && length(mdata.cloud.tracks) == 4
         @test mdata.sat.granules isa StructArray{SatData{Float32}} && length(mdata.sat.granules) == 7
 
         @test mdata64 isa MeasuredData{Float64}
         @test mdata64.flight.volpe isa StructArray{FlightData{Float64}} && length(mdata64.flight.volpe) == 3
         @test mdata64.flight.flightaware isa StructArray{FlightData{Float64}} && isempty(mdata64.flight.flightaware)
         @test mdata64.flight.webdata isa StructArray{FlightData{Float64}} && isempty(mdata64.flight.webdata)
-        @test mdata64.cloud.tracks isa StructArray{CloudData{Float64}} && length(mdata64.cloud.tracks) == 3
+        @test mdata64.cloud.tracks isa StructArray{CloudData{Float64}} && length(mdata64.cloud.tracks) == 4
         @test mdata64.sat.granules isa StructArray{SatData{Float64}} && length(mdata64.sat.granules) == 7
 
         @test data == dset
@@ -151,7 +151,7 @@
         @test data.trackdata.flight.webdata isa StructArray{FlightData{Float32}} &&
             isempty(data.trackdata.flight.webdata)
         @test data.trackdata.cloud.tracks isa StructArray{CloudData{Float32}} &&
-            length(data.trackdata.cloud.tracks) == 3
+            length(data.trackdata.cloud.tracks) == 4
         @test data.trackdata.sat.granules isa StructArray{SatData{Float32}} &&
             length(data.trackdata.sat.granules) == 7
         @test data.intersection.flight isa XSet{Float32} && length(data.intersection.flight.data) == 5 &&
@@ -167,7 +167,7 @@
         @test data64.trackdata.flight.webdata isa StructArray{FlightData{Float64}} &&
             isempty(data64.trackdata.flight.webdata)
         @test data64.trackdata.cloud.tracks isa StructArray{CloudData{Float64}} &&
-            length(data64.trackdata.cloud.tracks) == 3
+            length(data64.trackdata.cloud.tracks) == 4
         @test data64.trackdata.sat.granules isa StructArray{SatData{Float64}} &&
             length(data64.trackdata.sat.granules) == 7
         @test data64.intersection.flight isa XSet{Float64} && data64.intersection.cloud isa XSet{Float64}

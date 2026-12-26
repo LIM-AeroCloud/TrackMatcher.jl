@@ -89,6 +89,10 @@
 - Use flight number for error handling in `CLay` method of `atmosphericinfo` ([#75])
 - Revise debug logs in the loop over track data during intersection finding ([#76])
 - Refactor and simplify internal function `find_timespan` to extract observational data ([#72])
+- Change IDs for `CloudData` and `FlightData.webdata` from `String` to `Int32`. Now only
+  FlightAware data uses strings as IDs. ([#111])
+- Add stricter assessments in inner constructors of Sets, e.g. enforce unique IDs for data in
+  sets and add warnings for the removal of wrong flight types in flight data vectors ([#111])
 
 ### Removed
 

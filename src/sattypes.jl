@@ -192,6 +192,8 @@ function SatData{T}(
     root::AbstractString,
     roots::OrderedDict{String,UInt16}=OrderedDict{String,UInt16}()
 )::SatData{T} where T<:AbstractFloat
+    # Check for correct file names
+    file == basename(file) || throw(ArgumentError("file name must be the base name, got '$file'"))
     # Open HDF5 file and read relevant datasets
     t, lat, lon = h5.h5open(joinpath(root, file), "r") do data
         read(data, "Profile_UTC_Time")[2,:],

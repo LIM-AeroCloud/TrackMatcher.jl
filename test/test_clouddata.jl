@@ -18,7 +18,8 @@
     @testset "data integrity" begin
         wrong_path = joinpath(@__DIR__, "data", "foo")
         @test_logs (:error, "'$wrong_path' is not a directory; skipping") CloudSet(wrong_path)
-        @test length(cloud.tracks) == 3
+        @test length(cloud.tracks) == 4
+        @test [meta.id for meta in cloud.tracks.metadata] == Int32[1, 2, 3, 4]
         @test cloud.tracks.time[1] isa Vector{<:DateTime}
         @test cloud.tracks.lat[1] isa Vector{<:Float32}
         @test cloud.tracks.lon[1] isa Vector{<:Float32}

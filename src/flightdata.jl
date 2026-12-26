@@ -175,10 +175,11 @@ function load_webdata!(
     sizehint!(archive, nlength)
     # Loop over files with online data
     prog = pm.Progress(nlength, desc = "load web data...", enabled=progress_enabled())
+    id = Int32(0)
     for file in paths
         # Check file name format
-        if !occursin(r"^[A-Za-z0-9]{3,}_\d{2}-[A-Za-z]{3}-\d{4}_[A-Za-z]{4}-[A-Za-z]{4}$",
-            splitext(basename(file))[1])
+        if !occursin(r"^[A-Za-z0-9]{3,}_\d{2}-[A-Za-z]{3}-\d{4}_[A-Za-z]{4}-[A-Za-z]{4}(?:\..*)?$",
+            basename(file))
             progress_enabled() && println('\n')
             @error "Invalid file name format. Data skipped." file
             continue
@@ -190,7 +191,8 @@ function load_webdata!(
             :Course => String, :Rate => String), drop = ["mph", "Reporting_Facility"], stringtype=String)
         catch
             progress_enabled() && println('\n')
-            @error "Error reading file. Try to specify column delimiter. Data skipped." file
+            @error "Error reading file. Try to specify column delimiter or use .tsv file extension "*
+            "for tab-delimited data files. Data skipped." file
             continue
         end
         # Convert knots to m/s
@@ -211,7 +213,7 @@ function load_webdata!(
         # changes to/from daylight saving
 
         # Get time zone, data and flight metadata from file name and header of time column
-        filename = splitext(basename(file))[1]
+        root, filename = splitdir(file)
         date, timezone, flight_num, orig, dest = get_date_time_route(filename, tzone)
         ismissing(date) && continue
         # Set to 2 days prior to allow corrections for timezone diffences in the next step
@@ -275,12 +277,12 @@ function load_webdata!(
         # Determine predominant flight direction, inflection points, and remove duplicate entries
         flex, use_lon = preptrack!(track)
         # Update root and file path dictionaries
-        filename, root = splitdir(file)
         rootid = get!(pathdict["roots"], root, length(pathdict["roots"]) + 1)
         fileid = get!(pathdict["files"], filename, length(pathdict["files"]) + 1)
 
         # Save data as FlightTrack
-        isempty(flex) || push!(archive, FlightData{Float}(track, replace(filename, "_" => "/"),
+        id += Int32(1)
+        isempty(flex) || push!(archive, FlightData{Float}(track, id,
             flight_num, missing, (orig=orig, dest=dest), flex, use_lon, "W", rootid, fileid))
         # Monitor progress for progress bar
         pm.next!(prog)
@@ -327,6 +329,7 @@ end #function read_archive
 
 From the `filename` and a custom time zone string (`tzone`), extract and return
 the starting date, the standardised time zone, the flight ID, origin, and destination.
+Any file extension in `filename` is ignored.
 """
 function get_date_time_route(filename::String, tzone::String)
 
@@ -354,7 +357,7 @@ function get_date_time_route(filename::String, tzone::String)
     end
     # Retrieve date and metadata from filename
     # ℹ Error handling for wrong file name format is done in load_webdata
-    flight_num, datestr, course = match(r"(.*?)_(.*?)_(.*)", filename).captures
+    flight_num, datestr, course = match(r"(.*?)_(.*?)_([^.]*)(?:\..*)?$", filename).captures
     orig, dest = match(r"(.*)[-|_](.*)", course).captures
     date = try Dates.Date(datestr, "d-u-y", locale="english")
     catch

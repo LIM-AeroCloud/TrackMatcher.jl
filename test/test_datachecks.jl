@@ -1,3 +1,5 @@
+using Distances
+
 @testset "data checks" begin
     @testset "withinlimits: hemisphere checks" begin
         # Area with only western hemisphere longitudes (all negative)
@@ -86,11 +88,6 @@
     end
 
     @testset "closest_points" begin
-        # Test closest_points through a realistic haversine distance scenario
-        # This simulates finding the two closest track points to an intersection
-
-        using Distances
-
         # Create a simple north-south flight path
         lat_track = Float32[20.0, 21.0, 22.0, 23.0, 24.0]
         lon_track = Float32[-100.0, -100.0, -100.0, -100.0, -100.0]

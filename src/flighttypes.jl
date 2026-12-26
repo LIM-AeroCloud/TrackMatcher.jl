@@ -395,12 +395,29 @@ struct FlightSet{T<:AbstractFloat} <: PrimarySet{T}
     #* Internal constructor with data checks
     function FlightSet{T}(volpe::StructArray{FlightData{T}}, flightaware::StructArray{FlightData{T}},
         webdata::StructArray{FlightData{T}}, metadata::PrimaryMetadata{T}) where T<:AbstractFloat
-
         # Check for correct dataset type in each vector and for correct floating point precision
-        # TODO logging¡
-        deleteat!(volpe, findall(data -> data.metadata.source ≠ "V", volpe))
-        deleteat!(flightaware, findall(data -> data.metadata.source ≠ "FA", flightaware))
-        deleteat!(webdata, findall(data -> data.metadata.source ≠ "W", webdata))
+        nonvolpe = findall(data -> data.metadata.source ≠ "V", volpe)
+        if !isempty(nonvolpe)
+            @warn "removing $(length(nonvolpe)) non-VOLPE entries from volpe dataset"
+            deleteat!(volpe, nonvolpe)
+        end
+        nonfa = findall(data -> data.metadata.source ≠ "FA", flightaware)
+        if !isempty(nonfa)
+            @warn "removing $(length(nonfa)) non-FlightAware entries from flightaware dataset"
+            deleteat!(flightaware, nonfa)
+        end
+        nonweb = findall(data -> data.metadata.source ≠ "W", webdata)
+        if !isempty(nonweb)
+            @warn "removing $(length(nonweb)) non-WebData entries from webdata dataset"
+            deleteat!(webdata, nonweb)
+        end
+        # Check for unique track IDs within each dataset
+        allunique(data.metadata.id for data in volpe) ||
+            throw(ArgumentError("VOLPE track IDs must be unique"))
+        allunique(data.metadata.id for data in flightaware) ||
+            throw(ArgumentError("FlightAware track IDs must be unique"))
+        allunique(data.metadata.id for data in webdata) ||
+            throw(ArgumentError("track IDs of web data must be unique"))
         # Every track must reference a root path and file known to the lookup table
         all(data.metadata.root in keys(metadata.lookup["roots"])
             for data in Iterators.flatten((volpe, flightaware, webdata))) ||

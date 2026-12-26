@@ -116,8 +116,11 @@ end
         @test isempty(sat)
         sat = SatData()
         @test isempty(sat)
-        cpro_file = joinpath("CPro", "1_05kmCPro_V1-23.h5")
-        cpro_root = joinpath(@__DIR__, "data", "caliop")
+        cpro_root_wrong = joinpath(@__DIR__, "data", "caliop")
+        cpro_file_wrong = joinpath("CPro", "1_05kmCPro_V1-23.h5")
+        @test_throws ArgumentError SatData(cpro_file_wrong, cpro_root_wrong)
+        cpro_root = joinpath(@__DIR__, "data", "caliop", "CPro")
+        cpro_file = "1_05kmCPro_V1-23.h5"
         sd = SatData(cpro_file, cpro_root)
         st = SatTrack(cpro_file, cpro_root)
         st32 = SatTrack{Float32}(cpro_file, cpro_root)
