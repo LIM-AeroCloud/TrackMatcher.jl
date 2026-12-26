@@ -1,9 +1,9 @@
 ### Routines related to loading FlightTrack
 
 """
-    load_volpe(
-        paths::Vector{@NamedTuple{root::String,files::Vector{String}}},
-        pathdict::ds.OrderedDict{String,ds.OrderedDict},
+    load_volpe!(
+        pathdict::OrderedDict{String,OrderedDict},
+        paths::Vector{String},
         altmin::Real=5_000,
         Float::DataType=Float32
     ) -> StructArray{FlightData{Float}}
@@ -17,9 +17,9 @@ altitude threshold in meters of the aircraft data (default: `altmin=5_000`).
 Floating point numbers in `FlightData{Float}` are of the precision set by `Float`,
 by default `Float32`.
 """
-function load_volpe(
-    paths::Vector{@NamedTuple{root::String,files::Vector{String}}},
-    pathdict::ds.OrderedDict{String,ds.OrderedDict},
+function load_volpe!(
+    pathdict::OrderedDict{String,OrderedDict},
+    paths::Vector{String},
     altmin::Real=5_000,
     Float::DataType=Float32
 )::StructArray{FlightData{Float}}
@@ -27,11 +27,10 @@ function load_volpe(
     inventory = StructArray{FlightData{Float}}(undef, 0)
     isempty(paths) && return inventory
     # Loop over files
-    n = sum(length.(getfield.(paths, :files)))
-    prog = pm.Progress(n, desc = "load VOLPE...", enabled=progress_enabled())
-    for path in paths, file in path.files
+    prog = pm.Progress(length(paths), desc="load VOLPE...", enabled=progress_enabled())
+    for file in paths
         # Load data file
-        flightdata = CSV.read(joinpath(path.root, file), DataFrame, skipto=3, footerskip=2,
+        flightdata = CSV.read(file, DataFrame, skipto=3, footerskip=2,
             ignoreemptyrows=true, silencewarnings=true, dateformat="HH:MM:SS.sssm",
             types = Dict("FLIGHT_ID" => Int32, "LATITUDE" => Float, "LONGITUDE" => Float,
             "ALTITUDE" => Float, "SPEED" => Float, "SEGMENT_YEAR" => Int,
@@ -55,14 +54,17 @@ function load_volpe(
         # Group by individual flights
         groups = df.groupby(flightdata, :FID)
         sizehint!(inventory, length(inventory) + length(groups))
+        # Update root and file dictionaries
+        filename, dir = splitdir(file)
+        rootid = get!(pathdict["roots"], dir, length(pathdict["roots"])+1)
+        fileid = get!(pathdict["files"], filename, length(pathdict["files"])+1)
         # Loop over flights
         for group in groups
             df.nrow(group) ≤ 1 && continue
             track = copy(group) # ℹ avoid problems with views when modifying data
             flex, use_lon = preptrack!(track)
             isempty(flex) || push!(inventory, FlightData{Float}(track, group.FID[1],
-                missing, missing, missing, flex, use_lon, "V", pathdict["roots"][path.root],
-                pathdict["files"][file]))
+                missing, missing, missing, flex, use_lon, "V", rootid, fileid))
         end #loop over flights
         # Monitor progress for progress bar
         pm.next!(prog, showvalues = [(:file,splitext(basename(file))[1])])
@@ -74,9 +76,9 @@ end #function loadVOLPE
 
 
 """
-    load_flightaware(
-        paths::Vector{@NamedTuple{root::String,files::Vector{String}}},
-        pathdict::ds.OrderedDict{String,ds.OrderedDict},
+    load_flightaware!(
+        pathdict::OrderedDict{String,OrderedDict},
+        paths::Vector{String},
         altmin::Real=5_000,
         Float::DataType=Float32
     ) -> StructArray{FlightData{Float}}
@@ -90,9 +92,9 @@ altitude threshold in meters of the aircraft data (default: `altmin=5_000`).
 Floating point numbers in `FlightTrack` are of the precision set by `Float`,
 by default `Float32`.
 """
-function load_flightaware(
-    paths::Vector{@NamedTuple{root::String,files::Vector{String}}},
-    pathdict::ds.OrderedDict{String,ds.OrderedDict},
+function load_flightaware!(
+    pathdict::OrderedDict{String,OrderedDict},
+    paths::Vector{String},
     altmin::Real=5_000,
     Float::DataType=Float32
 )::StructArray{FlightData{Float}}
@@ -100,11 +102,10 @@ function load_flightaware(
     archive = StructArray{FlightData{Float}}(undef, 0)
     isempty(paths) && return archive
     # Loop over database files
-    prog = pm.Progress(sum(length.(getfield.(paths, :files))), desc = "load archive...", enabled=progress_enabled())
-    for path in paths, file in path.files
+    prog = pm.Progress(length(paths), desc = "load archive...", enabled=progress_enabled())
+    for file in paths
         # Load data from csv file into standardised DataFrame
-        filepath = joinpath(path.root, file)
-        flights = read_archive(filepath, Float)
+        flights = read_archive(file, Float)
         # Unit conversions
         flights.alt = ft2m.(flights.alt)
         flights.speed = knot2mps.(flights.speed)
@@ -112,7 +113,10 @@ function load_flightaware(
         # Filter data: keep if lat/lon not missing and alt is missing or alt >= altmin
         flights = flights[(.!ismissing.(flights.lat)) .& (.!ismissing.(flights.lon)) .&
             (ismissing.(flights.alt) .| (flights.alt .≥ altmin)), :]
-
+        # Update path and file dictionaries
+        filename, dir = splitdir(file)
+        rootid = get!(pathdict["roots"], dir, length(pathdict["roots"])+1)
+        fileid = get!(pathdict["files"], filename, length(pathdict["files"])+1)
         # Group by flight ID
         groups = df.groupby(flights, :id)
         sizehint!(archive, length(archive) + length(groups))
@@ -125,24 +129,21 @@ function load_flightaware(
             flex, use_lon = preptrack!(track)
             # Save the FlightTrack in the archive vector
             isempty(flex) || push!(archive, FlightData{Float}(track, group.id[1],
-                group.flight_num[1], group.type[1],
-                (orig=group.orig[1], dest=group.dest[1]), flex, use_lon,
-                "FA", pathdict["roots"][path.root], pathdict["files"][file]))
+                group.flight_num[1], group.type[1], (orig=group.orig[1], dest=group.dest[1]),
+                flex, use_lon, "FA", rootid, fileid))
         end #loop over flights
-
         # Monitor progress for progress bar
         pm.next!(prog, showvalues = [(:file,splitext(basename(file))[1])])
     end #loop over files
     pm.finish!(prog)
-
     return archive
 end #function load_flightaware
 
 
 """
-    load_webdata(
-        paths::Vector{@NamedTuple{root::String,files::Vector{String}}},
-        pathdict::ds.OrderedDict{String,ds.OrderedDict},
+    load_webdata!(
+        pathdict::OrderedDict{String,OrderedDict},
+        paths::Vector{String},
         altmin::Real=5_000,
         Float::DataType=Float32,
         delim::Union{Nothing,Char,String}=nothing
@@ -160,9 +161,9 @@ altitude threshold in meters of the aircraft data (default: `altmin=5_000`).
 Floating point numbers in `FlightTrack` are of the precision set by `Float`,
 by default `Float32`.
 """
-function load_webdata(
-    paths::Vector{@NamedTuple{root::String,files::Vector{String}}},
-    pathdict::ds.OrderedDict{String,ds.OrderedDict},
+function load_webdata!(
+    pathdict::OrderedDict{String,OrderedDict},
+    paths::Vector{String},
     altmin::Real=5_000,
     Float::DataType=Float32,
     delim::Union{Nothing,Char,String}=nothing
@@ -170,26 +171,28 @@ function load_webdata(
     # Initialise inventory file array
     archive = StructArray{FlightData{Float}}(undef, 0)
     isempty(paths) && return archive
-    nlength = sum(length.(getfield.(paths, :files)))
+    nlength = length(paths)
     sizehint!(archive, nlength)
     # Loop over files with online data
     prog = pm.Progress(nlength, desc = "load web data...", enabled=progress_enabled())
-    for path in paths, file in path.files
+    id = Int32(0)
+    for file in paths
         # Check file name format
-        if !occursin(r"^[A-Za-z0-9]{3,}_\d{2}-[A-Za-z]{3}-\d{4}_[A-Za-z]{4}-[A-Za-z]{4}$",
-            splitext(basename(file))[1])
+        if !occursin(r"^[A-Za-z0-9]{3,}_\d{2}-[A-Za-z]{3}-\d{4}_[A-Za-z]{4}-[A-Za-z]{4}(?:\..*)?$",
+            basename(file))
             progress_enabled() && println('\n')
             @error "Invalid file name format. Data skipped." file
             continue
         end
         # Read flight data
-        flight = try CSV.read(joinpath(path.root, file), DataFrame, delim=delim, ignoreemptyrows=true,
+        flight = try CSV.read(file, DataFrame, delim=delim, ignoreemptyrows=true,
             normalizenames=true, silencewarnings=true, ntasks=1, copycols=false,
             types=Dict(:Latitude => Float, :Longitude => Float, :feet => String, :kts => Float,
             :Course => String, :Rate => String), drop = ["mph", "Reporting_Facility"], stringtype=String)
         catch
             progress_enabled() && println('\n')
-            @error "Error reading file. Try to specify column delimiter. Data skipped." file
+            @error "Error reading file. Try to specify column delimiter or use .tsv file extension "*
+            "for tab-delimited data files. Data skipped." file
             continue
         end
         # Convert knots to m/s
@@ -210,7 +213,7 @@ function load_webdata(
         # changes to/from daylight saving
 
         # Get time zone, data and flight metadata from file name and header of time column
-        filename = splitext(basename(file))[1]
+        root, filename = splitdir(file)
         date, timezone, flight_num, orig, dest = get_date_time_route(filename, tzone)
         ismissing(date) && continue
         # Set to 2 days prior to allow corrections for timezone diffences in the next step
@@ -273,11 +276,14 @@ function load_webdata(
 
         # Determine predominant flight direction, inflection points, and remove duplicate entries
         flex, use_lon = preptrack!(track)
+        # Update root and file path dictionaries
+        rootid = get!(pathdict["roots"], root, length(pathdict["roots"]) + 1)
+        fileid = get!(pathdict["files"], filename, length(pathdict["files"]) + 1)
 
         # Save data as FlightTrack
-        isempty(flex) || push!(archive, FlightData{Float}(track, replace(filename, "_" => "/"),
-            flight_num, missing, (orig=orig, dest=dest), flex, use_lon, "W",
-            pathdict["roots"][path.root], pathdict["files"][file]))
+        id += Int32(1)
+        isempty(flex) || push!(archive, FlightData{Float}(track, id,
+            flight_num, missing, (orig=orig, dest=dest), flex, use_lon, "W", rootid, fileid))
         # Monitor progress for progress bar
         pm.next!(prog)
     end #loop over files
@@ -323,6 +329,7 @@ end #function read_archive
 
 From the `filename` and a custom time zone string (`tzone`), extract and return
 the starting date, the standardised time zone, the flight ID, origin, and destination.
+Any file extension in `filename` is ignored.
 """
 function get_date_time_route(filename::String, tzone::String)
 
@@ -350,7 +357,7 @@ function get_date_time_route(filename::String, tzone::String)
     end
     # Retrieve date and metadata from filename
     # ℹ Error handling for wrong file name format is done in load_webdata
-    flight_num, datestr, course = match(r"(.*?)_(.*?)_(.*)", filename).captures
+    flight_num, datestr, course = match(r"(.*?)_(.*?)_([^.]*)(?:\..*)?$", filename).captures
     orig, dest = match(r"(.*)[-|_](.*)", course).captures
     date = try Dates.Date(datestr, "d-u-y", locale="english")
     catch

@@ -1,5 +1,5 @@
 using Test, TrackMatcher, Logging
-using Dates, TimeZones, DataFrames, StructArrays, HDF5, CSV
+using Dates, TimeZones, DataFrames, DataStructures, StructArrays, HDF5, CSV
 import IntervalArithmetic.Symbols: (..)
 
 global_logger(ConsoleLogger(stderr, Error))
@@ -24,6 +24,7 @@ include("test_satdata.jl")
 with_logger(testing_logger) do
     @info "Running tests on data processing"
 end
+include("test_datachecks.jl")
 include("test_lidar.jl")
 include("test_dataprocessing.jl")
 

@@ -16,8 +16,10 @@
     cloud_nothing = CloudSet(joinpath(@__DIR__, "data", "archive"))
     # Test data
     @testset "data integrity" begin
-        @test_throws Base.IOError CloudSet(joinpath(@__DIR__, "data", "foo"))
-        @test length(cloud.tracks) == 3
+        wrong_path = joinpath(@__DIR__, "data", "foo")
+        @test_logs (:error, "'$wrong_path' is not a directory; skipping") CloudSet(wrong_path)
+        @test length(cloud.tracks) == 4
+        @test [meta.id for meta in cloud.tracks.metadata] == Int32[1, 2, 3, 4]
         @test cloud.tracks.time[1] isa Vector{<:DateTime}
         @test cloud.tracks.lat[1] isa Vector{<:Float32}
         @test cloud.tracks.lon[1] isa Vector{<:Float32}
@@ -74,5 +76,16 @@
         @test cloudtrack == track
         @test cloudtrack.lat isa Vector{Float32} && cloudtrack.lon isa Vector{Float32}
         @test primmeta isa PrimaryMetadata{Float32}
+        # Inner CloudSet constructor checks
+        lookup = OrderedDict{String,AbstractDict}("roots" => OrderedDict{UInt16,String}())
+        meta = PrimaryMetadata{Float32}(0, cloud.metadata.date, lookup,
+            cloud.metadata.created, cloud.metadata.loadtime, nothing)
+        @test_throws ArgumentError CloudSet{Float32}(copy(cloud.tracks), meta)
+        # Valid roots but missing file ids
+        files_missing = OrderedDict{String,AbstractDict}("roots" => cloud.metadata.lookup["roots"],
+            "files" => OrderedDict{UInt16,String}())
+        meta = PrimaryMetadata{Float32}(0, cloud.metadata.date, files_missing,
+            cloud.metadata.created, cloud.metadata.loadtime, nothing)
+        @test_throws ArgumentError CloudSet{Float32}(copy(cloud.tracks), meta)
     end
 end

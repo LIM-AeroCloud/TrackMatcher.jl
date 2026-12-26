@@ -20,9 +20,22 @@
   - Set `i.f.h30m` to `1` instead of `0` for a chosen height range below 8.3km to allow the calculation
     of all fine-grained levels instead of throwing an error
   - Add error handling to `get_lidarcolumn` to throw a descriptive error for wrong user input
+- Add deprecation warning that Julia versions < 1.10 will no longer be supported in TrackMatcher 
+  version 0.7
+- New function `parse_satmetadata(f::HDF5.File, attr::String="coremetadata")` which returns the
+  metadata of a satellite h5 file as OrderedDict
 
 ### Changed
 
+- Rename `sattype` kwarg in `MeasuredData` and `Data` to `satproduct` to align with revised
+  nomenclature ([#111])
+- Allow partial overlap of flight and satellite data in matching routines ([#111])
+- Refactor satellite metadata to use `StructArray` instead of `DataFrame` and for `SatData` to
+  have a dedicated `SatMetadata`. Fields in `SecondaryMetadata` are refined to hold set
+  information only. ([#111])
+- Use a dedicated `load_satdata` function as for primary data and outsource code for imports to
+  _satdata.jl_ ([#111])
+- Add routines to process HDF5 satellite metadata and store it in a dictionary ([#111])
 - Use `Int32` instead of `Int` for primary track IDs ([#73])
 - Update compatibility of dependencies
 - Rename `convertFloats!` and `convertUTC` to `convert_floats!` and `convert_utc`, respectively,
@@ -34,7 +47,9 @@
     fields
   - Remove dataframe layer in observation data `CLay` and `CPro` and store data in separate fields
   - Rename field `remarks` in `SecondaryMetadata` to `attachments` to signal more flexibility
-  - Refactor internal `findfiles!` function using `scandir` in connection with `sat_datafiles!`
+  - Refactor file loading (affects internal `findfiles!`/`add_file!` functions); internally
+    _TrackMatcher_ works with the whole file path instead of constructing the file path from
+    `root` and the `file`
   - Add additional data checks on instantiation
 - Rename `checkbounds!` to `checklimits!`/`checklimits` to avoid confusion with `checkbounds`
   from Base ([#51])
@@ -44,6 +59,18 @@
   - Rename `dbID` in `FlightData` to `id` and `flightID` to `flight_num` for more consistency
     in the naming scheme and memory usage ([#58])
 - Refine the `XData` struct and the calculation of intersection points ([#51], [#58])
+- Refactor intersection data to use `StructArray`s instead of `DataFrame`s ([#111]):
+  - Rename the intersection container `XData` to `XSet` and store the intersection `data`,
+    `observations`, and `accuracy` as `StructArray`s of the new row types `XData`, `XObservation`,
+    and `XAccuracy`
+  - Extend the type tree: `IntersectionSet` (abstract) is the only subtype of `ComputedSet` and
+    the supertype of `XSet`, `XMetadata`, and the abstract row type `Intersection`; `IntersectionSet`
+    replaces `Intersection` as alias constructor for `XSet`
+  - Replace `XData(tracks, sat, ...)` and `Intersection(tracks, sat, ...)` constructors with
+    `IntersectionSet` and `XSet`
+  - Remove the `DataFrame` validation machinery (`checkcols!` and helper functions) and
+    `convert_floats!`
+  - Add a scalar method of `checklimits`
 - Improve root finding algorithm explicitly passing the derivative to the root finding algorithm
   from _IntervalRootFinding_ and adapt to the latest changes in _IntervalRootFinding_ ([#101])
 - Refine file handling and save root paths and file paths/names separately ([#58])
@@ -62,10 +89,19 @@
 - Use flight number for error handling in `CLay` method of `atmosphericinfo` ([#75])
 - Revise debug logs in the loop over track data during intersection finding ([#76])
 - Refactor and simplify internal function `find_timespan` to extract observational data ([#72])
+- Change IDs for `CloudData` and `FlightData.webdata` from `String` to `Int32`. Now only
+  FlightAware data uses strings as IDs. ([#111])
+- Add stricter assessments in inner constructors of Sets, e.g. enforce unique IDs for data in
+  sets and add warnings for the removal of wrong flight types in flight data vectors ([#111])
 
 ### Removed
 
-- Remove `abs` method for `Dates.CompoundPeriod` (see Fixed, [#72])
+- **BREAKING:** Remove `XData(tracks::PrimarySet, sat::SatSet, ...)` and `Intersection(tracks::PrimarySet, sat::SatSet, ...)`
+  constructor methods for creating intersection sets. Use `IntersectionSet` or `XSet` instead ([#111]).
+- Remove unused `DataFrame` method from `copy_for_promotion` in `src/conversions.jl` ([#111])
+  (never executed in test coverage; DataFrames are only used for input parsing, not type promotion)
+- Remove type piracy for `abs(::Dates.CompoundPeriod)`, now `Dates.Millisecond` is used for
+  time comparison, which is natural to Julia ([#72], [#111])
 - Remove MATLAB dependency ([#51])
 - Ignore Manifest.toml, this should be auto-generated on each system
 - Remove constructors for `Float16`, `Float32`, and `Float64` taking `missing` as input to
@@ -74,8 +110,8 @@
 
 ### Fixed
 
-- Remove type piracy for `abs(::Dates.CompoundPeriod)` and rename function to internal function
-  `absperiod(::Dates.CompoundPeriod)` ([#72])
+- Update Julia compatibility requirement to `>= 1.6`
+- Allow an additional window of `maxtimediff` minutes in the satellite data in `findoverlap` ([#111])
 - Fix the constructor of `Data` and `DataSet`, where previously `DataFrames` was mistyped
   instead of the `Data` constructor, update outdated kwargs ([#76])
 - Fix `Data` constructor for type promotion ([#76])
@@ -95,6 +131,11 @@
 - `earthradius` now always return `Float64` instead of the input precision to ensure correct
   results and no overflow for `Float16`
 - Fixed compilation warnings by removing duplicate constructor for empty `FlightSet`
+- Fixed algorithm to remove duplicate lat/lon pairs. Previously, an identical lat/lon pair
+  was removed, if it came after a lat/lon pair with only the same x-data (lat or lon depending
+  on flight direction). This has been fixed by always comparing to the first lat/lon pair of
+  a chain with identical x-data and removing identical pairs or updating pairs with equal x-data
+  ([#111])
 
 ## [v0.5.4]
 

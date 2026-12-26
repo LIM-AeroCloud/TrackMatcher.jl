@@ -172,6 +172,29 @@ Or use the unmodified constructor.
 struct CloudSet{T<:AbstractFloat} <: PrimarySet{T}
     tracks::StructArray{CloudData{T}}
     metadata::PrimaryMetadata{T}
+
+    #* Internal constructor with data checks
+    function CloudSet{T}(
+        tracks::StructArray{CloudData{T}},
+        metadata::PrimaryMetadata{T}
+    ) where T<:AbstractFloat
+        # All track IDs must be unique
+        allunique(meta.id for meta in tracks.metadata) ||
+            throw(ArgumentError("CloudSet track IDs must be unique"))
+        # Every track must reference a root path and file known to the lookup table
+        all(track.metadata.root in keys(metadata.lookup["roots"]) for track in tracks) ||
+            throw(ArgumentError(
+                "missing root ID mappings for CloudSet granules in metadata.lookup[\"roots\"]"
+            ))
+        all(track.metadata.file in keys(metadata.lookup["files"]) for track in tracks) ||
+            throw(ArgumentError(
+                "missing file ID mappings for CloudSet granules in metadata.lookup[\"files\"]"
+            ))
+        # Track time spans must be ordered (start before stop)
+        all(track.metadata.date.start ≤ track.metadata.date.stop for track in tracks) ||
+            throw(ArgumentError("CloudSet track stop times must not precede start times"))
+        new{T}(tracks, metadata)
+    end
 end
 
 #* Main constructor for `CloudSet` with folder paths to mat files
@@ -185,27 +208,27 @@ function CloudSet{T}(
     # Track computing time
     tstart = Dates.now()
     # Scan folders for mat files
-    pathdict = ds.OrderedDict{String,ds.OrderedDict}(
-        "roots" => ds.OrderedDict{String,UInt16}(),
-        "files" => ds.OrderedDict{String,UInt16}()
+    pathdict = OrderedDict{String,OrderedDict}(
+        "roots" => OrderedDict{String,UInt16}(),
+        "files" => OrderedDict{String,UInt16}()
     )
-    paths = findfiles!(pathdict, collect(folders), ".mat")
+    paths = findfiles!(folders, _tuple(".mat"))
 
     #* Load cloud tracks from mat files into TrackMatcher in Julia format
-    tracks = load_cloudtracks(paths, pathdict, structname, T)
+    tracks = load_cloudtracks!(pathdict, paths, structname, T)
     isempty(tracks) && return CloudSet{T}()
     # Calculate load time
     tend = Dates.now()
     tc = tz.ZonedDateTime(tend, tz.localzone())
-    loadtime = Dates.canonicalize(Dates.CompoundPeriod(tend - tstart))
+    loadtime = Dates.canonicalize(tend - tstart)
 
     # For now find min/max times in CloudTracks
     tmin = minimum(t.time[1] for t in tracks)
     tmax = maximum(t.time[end] for t in tracks)
     # Define lookup dictionary for metadata
-    roots = ds.OrderedDict{UInt16,String}(v => k for (k, v) in pathdict["roots"])
-    files = ds.OrderedDict{UInt16,String}(v => k for (k, v) in pathdict["files"])
-    pathdict = ds.OrderedDict{String,ds.OrderedDict}("roots" => roots, "files" => files)
+    roots = OrderedDict{UInt16,String}(v => k for (k, v) in pathdict["roots"])
+    files = OrderedDict{UInt16,String}(v => k for (k, v) in pathdict["files"])
+    pathdict = OrderedDict{String,OrderedDict}("roots" => roots, "files" => files)
 
     @info string("CloudSet loaded in ",
         "$(join(loadtime.periods[1:min(2,length(loadtime.periods))], ", ")) to",
