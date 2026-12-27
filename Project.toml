@@ -1,6 +1,6 @@
 name = "TrackMatcher"
 uuid = "2cc584ca-dc9e-11e9-3e2d-1d1fc79f0777"
-version = "0.6.0-DEV"
+version = "0.7.0-DEV"
 authors = ["Peter Bräuer <pb866.git@gmail.com>"]
 
 [deps]

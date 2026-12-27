@@ -1,6 +1,6 @@
 # Release notes
 
-## [UNRELEASED]
+## [v0.6.0] - 2026-12-27
 
 ### Added
 
