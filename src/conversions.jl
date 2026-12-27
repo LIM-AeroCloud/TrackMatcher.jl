@@ -2,71 +2,58 @@
 
 ## Type conversions
 
-# Overload Float functions in Base with new method to ignore missing values
-Base.Float16(::Missing) = missing
-Base.Float32(::Missing) = missing
-Base.Float64(::Missing) = missing
+"""
+    copy_for_promotion(x)
 
+Create a distinct copy of mutable state so promotion constructors do not share
+containers with the original object.
+"""
+copy_for_promotion(x) = x
+copy_for_promotion(x::AbstractDict) = deepcopy(x)
+copy_for_promotion(x::NamedTuple) = map(copy_for_promotion, x)
+copy_for_promotion(x::Tuple) = map(copy_for_promotion, x)
+copy_for_promotion(x::AbstractArray{<:AbstractArray}) = [copy_for_promotion(v) for v in x]
+copy_for_promotion(x::AbstractArray) = copy(x)
+copy_for_promotion(x::AbstractSet) = copy(x)
 
 """
-    convertFloats!(data::DataFrame, T::DataType=Float32)
+    cast_missing(::Type{T}, v) where T -> Vector{Union{Missing, T}}
 
-Transform all columns of `Vector{AbstractFloat}` or `Vector{Union{Missing, AbstractFloat}}`
-to the precision of type `T`.
+Convert all elements of vector `v` to type `T`, preserving `missing` values.
 """
-function convertFloats!(data::DataFrame, T::DataType=Float32)
-  if isempty(data)
-    for (i, col) in enumerate(eachcol(data))
-      eltype(col) <: Union{Missing, AbstractFloat} && (data[!, i] = T[])
-      eltype(col) <: Vector{<:Union{Missing, AbstractFloat}} &&
-        (data[!, i] = Vector{T}[])
-    end
-  else
-    for (i, col) in enumerate(eachcol(data))
-      eltype(col) <: Union{Missing, AbstractFloat} && (data[!, i] = T.(col))
-      eltype(col) <: Vector{<:Union{Missing, AbstractFloat}} &&
-        (data[!, i] = [T.(c) for c in col])
-    end
-  end
-end #function convertFloats!
+cast_missing(::Type{T}, v) where T = Union{Missing,T}[ismissing(x) ? missing : T(x) for x in v]
 
 
 ## Time format conversion of satellite data
 
 """
-    convertUTC(t::AbstractFloat) -> DateTime
+    convert_utc(t::AbstractFloat) -> DateTime
 
 Convert the CALIOP Profile UTC time (`t`) to a `DateTime`.
 """
-function convertUTC(t::AbstractFloat)
-  # Extract date from Float before decimal point and convert to Date
-  date = floor(Int, t)
-  d = Date(lpad(date, 8, "0"), "yyyymmdd")
-  d += Dates.Year(2000)
-  # Calculate overall time in seconds
-  utc = (t - date) * 86400
-  # From overall time, calculate hours, minutes, and seconds
-  h = floor(Int, utc/3600)
-  m = floor(Int, utc - 3600h)÷60
-  s = floor(Int, utc - 3600h - 60m)
-  ms = round(Int, 1000(utc - 3600h - 60m - s))
-
-  # Return a DateTime from date and time (h/m/s) with timezone UTC
-  return DateTime(Dates.yearmonthday(d)..., h, m, s, ms)
-end #function convertUTC
+function convert_utc(t::AbstractFloat)::DateTime
+    # Split date (integer part) and time (fractional part of day)
+    t, d = modf(t)
+    # Split year, month, and day from the integer part of the date
+    y, md = divrem(Int(d), 10_000)
+    m, d = divrem(md, 100)
+    # Compose DateTime from date and fractional day
+    DateTime(2000 + y, m, d) + Dates.Millisecond(round(Int, 86_400_000t))
+end
 
 
 ## Data/unit conversion
 
 """
-    earthradius(lat::T) -> R::T
+    earthradius(lat::T<:AbstractFloat) -> Float64
 
-Calculate the Earth's radius `R` in dependence of the current `lat`itude
+Calculate the Earth's radius `R` as function of the current `lat`itude
 considering the ellipsoidal shape of the Earth due to the rotational flattening.
 """
-function earthradius(lat::T)::T where T<:AbstractFloat
-  req, rpol = 6378137, 6356752
-  √(((req^2*cosd(lat))^2 + (rpol^2*sind(lat))^2) / ((req*cosd(lat))^2 + (rpol*sind(lat))^2))
+function earthradius(lat::T)::Float64 where T<:AbstractFloat
+    lat = Float64(lat) # ¡ ensure double precision for calculations
+    req, rpol = 6378137., 6356752.  # ℹ equatorial and polar radius in meters
+    √(((req^2*cosd(lat))^2 + (rpol^2*sind(lat))^2) / ((req*cosd(lat))^2 + (rpol*sind(lat))^2))
 end #function earthradius
 
 

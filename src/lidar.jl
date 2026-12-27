@@ -6,48 +6,78 @@
 Return a `NamedTuple` with the following entries in the `lidarrange` (top, bottom):
 - `coarse`: altitude levels of the CALIOP lidar data as defined in the metadata of the hdf files
 - `fine`: altitude levels of CALIOP lidar data with 30m intervals below 8.3km
-- `itop`: index in the original data array of the first selected top height
-- `ibottom`: index in the original data array of the last selected bottom height
-- `i30`: vector index of the first altitude level with 30m intervals
+- `i.top`: index in the original data array of the first selected top height
+- `i.bottom`: index in the original data array of the last selected bottom height
+- `i.f.top`: start index for the fine-grained array
+- `i.f.bottom`: skip end range for the fine-grained array
+- `i.f.h30m`: vector index of the first altitude level with 30m intervals
 
 Height levels in fiels `coarse` and `fine` are saved in single precision unless
 otherwise specified by `Float`.
 """
 function get_lidarheights(lidarrange::Tuple{Real,Real}, Float::DataType=Float32)
-  # Read CPro lidar altitude profile
-  hfile = normpath(@__DIR__, "../data/CPro_Lidar_Altitudes_m.dat")
-  hprofile = CSV.read(hfile, DataFrame, copycols = false, types=Float)
-  # Consider only levels between max/min given in lidarrange
-  itop = findfirst(hprofile.CPro .≤ lidarrange[1])
-  ibottom = findlast(hprofile.CPro .≥ lidarrange[2])
-  levels = try hprofile.CPro[itop:ibottom]
-	catch
-		AbstractFloat[]
-	end
+    threshold_finegrid = 8300.
+    # Read CPro lidar altitude profile
+    hfile = normpath(@__DIR__, "..", "data", "CPro_Lidar_Altitudes_m.dat")
+    hprofile = CSV.read(hfile, DataFrame, copycols = false, types=Float)
+    # Validate lidarprofile indices
+    if lidarrange[1] < lidarrange[2]
+        throw(ArgumentError("invalid lidar height range\naltitude bounds are inverted"))
+    end
+    if lidarrange[1] < hprofile.CPro[end] || lidarrange[2] > hprofile.CPro[1]
+        throw(ArgumentError("invalid lidar height range\nselected values must overlap with " *
+            "$(hprofile.CPro[1]) — $(hprofile.CPro[end])"))
+    end
+    # Find starting point at the top of the atmosphere
+    # ℹ min/max in top/bottom search ensure find results and graceful error handling of swapped lidarrange values
+    top = findlast(hprofile.CPro .≥ min(lidarrange[1], hprofile.CPro[1]))
+    bottom = findfirst(≤(max(lidarrange[2], hprofile.CPro[end])), hprofile.CPro)
+    coarse = hprofile.CPro[top:bottom]
+    # add extralayers for fine-grained region
+    h30m = findlast(coarse.≥threshold_finegrid)
+    h30m = isnothing(h30m) ? 1 : h30m
+    # ℹ increase index to 1 below the range, if the lidar range is completely above the fine grid
+    if lidarrange[2] > threshold_finegrid
+        h30m += 1
+    end
+    fine = [(coarse[i] + coarse[i+1])/2 for i = h30m:length(coarse)-1]
+    if length(fine) > 1
+        fine = [fine; coarse[end] + (coarse[end] - coarse[end-1])/2]
+        fine = vec(permutedims(hcat(coarse[h30m:end], fine)))
+    end
+    # Linearize array
+    fine = [coarse[1:h30m-1]; fine]
 
-  # add extralayers for region with double precision
-  h30m = findlast(levels.≥8300)
-  hfine = try hfine = [(levels[i] + levels[i+1])/2 for i = h30m:length(levels)-1]
- 		sort([levels; hfine; levels[end]-30], rev=true)
-	catch
-		AbstractFloat[]
-	end
+    # Get all necessary indices for the fine-grained array splicing
+    ftop = length(fine) ≥ 2 && fine[2] ≥ lidarrange[1] ? 2 : 1
+    if length(fine) > 2 && fine[end-2] ≤ lidarrange[2]
+        # Omit the last row, if the fine-grained array has an additional
+        # in-between value above the lower bound
+        fbottom = 2
+    elseif fine[end] < threshold_finegrid
+        # Standard case: omit the fine-grained value, if the last value above the threshold
+        # is shared with the coarse array
+        fbottom = 1
+    else
+        # Omit nothing, if all values are above the fine grid
+        fbottom = 0
+    end
+    fine = fine[ftop:end-fbottom]
 
-  # Return original and refined altitude profiles and important indices
-  return (coarse = levels, fine = hfine, itop = isnothing(itop) ? 0 : itop,
-		ibottom = isnothing(ibottom) ? 0 : ibottom, i30 = isnothing(h30m) ? 0 : h30m)
+    # Return original and refined altitude profiles and important indices
+    f = (; top = ftop, bottom = fbottom, h30m)
+    return (; coarse, fine, i = (; top, bottom, f))
 end #function get_lidarheights
 
 
 """
     function get_lidarcolumn(
-      T::DataType,
-      ms::mat.MSession,
-      variable::String,
-      lidarprofile::NamedTuple;
-      coarse::Bool = true,
-      missingvalues = missing
-    )
+        T::DataType,
+        var::Array{Tv},
+        lidarprofile::NamedTuple;
+        coarse::Bool = true,
+        missingvalues = missing
+    ) where Tv
 
 Append the vector `vec` with CALIPSO lidar data of the `variable` using the MATLAB
 session `ms` to read the variable from an hdf file already opened in `ms` outside
@@ -59,50 +89,42 @@ data with certain values/key words can be flagged by the `missingvalues` keyword
 argument and are replaced by `missing` in `vec`.
 """
 function get_lidarcolumn(
-  T::DataType,
-  var::Array{Tv},
-  lidarprofile::NamedTuple;
-  coarse::Bool = true,
-  missingvalues = missing
-) where Tv
-  # Convert var to type t
-  Tv ≠ T && (var = T.(var))
-  # Initialise vector to store all row vectors and loop over matrix
-  row = Vector{Vector{Union{Missing,T}}}(undef, size(var, 1))
-	for i = 1:size(var, 1)
-    row[i] = if coarse && ismissing(missingvalues)
-      # Save row vector for coarse heights data without transforming missing values
-      var[i,lidarprofile.itop:lidarprofile.ibottom]
-    elseif coarse
-      # Save row vector for coarse heights data after transforming missing values
-      v = convert(Vector{Union{Missing,T}}, var[i,lidarprofile.itop:lidarprofile.ibottom])
-      v[v.==missingvalues] .= missing
-      v
-    elseif ismissing(missingvalues)
-      # Save row vector for coarse heights data after transforming missing values
-  		v = Vector{T}(undef,length(lidarprofile.fine))
-  		v[1:lidarprofile.i30-1] = var[i,lidarprofile.itop:lidarprofile.itop+lidarprofile.i30-2,1]
-  		v[lidarprofile.i30:2:end] = var[i,lidarprofile.itop+lidarprofile.i30-1:lidarprofile.ibottom,1]
-  		v[lidarprofile.i30+1:2:end] = var[i,lidarprofile.itop+lidarprofile.i30-1:lidarprofile.ibottom,2]
-			v
-    else
-      # Save row vector for refined heights data after transforming missing values
-      v = convert(Matrix{Union{Missing,T}}, var[i,lidarprofile.itop:lidarprofile.ibottom,:])
-      v[v.==missingvalues] .= missing
-  		v = Vector{T}(undef,length(lidarprofile.fine))
-  		v[1:lidarprofile.i30-1] = var[i,lidarprofile.itop:lidarprofile.itop+lidarprofile.i30-2,1]
-  		v[lidarprofile.i30:2:end] = var[i,lidarprofile.itop+lidarprofile.i30-1:lidarprofile.ibottom,1]
-  		v[lidarprofile.i30+1:2:end] = var[i,lidarprofile.itop+lidarprofile.i30-1:lidarprofile.ibottom,2]
-			v
+    T::DataType,
+    var::Array,
+    lidarprofile::NamedTuple;
+    coarse::Bool = true,
+    missingvalues = missing
+)
+    # Convert input variable to array of union type Missing and T
+    var = convert(Array{Union{Missing,T}, ndims(var)}, var)
+    # Determine number of profiles (last dimension for HDF5 data)
+    nprofiles = size(var)[end]
+    # Initialise vector to store all row vectors and loop over profiles
+    row = Vector{Vector{Union{Missing,T}}}(undef, nprofiles)
+    for i = 1:nprofiles
+        row[i] = if ndims(var) == 2 && !coarse
+            throw(ArgumentError("invalid input: 2D array provided for fine resolution heights; " *
+                "set coarse to true to resolve"))
+        elseif coarse
+            # Save coarse data and transform missing values
+            v = ndims(var) == 2 ? var[lidarprofile.i.top:lidarprofile.i.bottom, i] :
+                var[1, lidarprofile.i.top:lidarprofile.i.bottom, i]
+            ismissing(missingvalues) ? v : replace!(v, missingvalues => missing)
+        else
+            # 3D array: Save fine resolution heights with optional missing-value transformation
+            v = var[:, lidarprofile.i.top:lidarprofile.i.bottom, i]
+            !ismissing(missingvalues) && replace!(v, missingvalues => missing)
+            v = [v[1,1:lidarprofile.i.f.h30m-1];
+                vec(permutedims(hcat(v[1,lidarprofile.i.f.h30m:end], v[2,lidarprofile.i.f.h30m:end])))]
+            v[lidarprofile.i.f.top:end-lidarprofile.i.f.bottom]
+        end
     end
-	end
-
-	return row
+    return row
 end #function get_lidarcolumn
 
 
 """
-classification(FCF::UInt16) -> UInt16, UInt16
+    classification(FCF::UInt16) -> UInt16, UInt16
 
 From the CALIPSO feature classification flag (`FCF`), return the `type` and `subtype`.
 
@@ -161,138 +183,100 @@ Products Catalog for more details.
  6 = cirrus (transparent)
  7 = deep convective (opaque)
 """
-classification(FCF::UInt16)::Tuple{UInt16,UInt16} = FCF & 7, FCF << -9 & 7
+classification(FCF::UInt16)::Tuple{UInt16,UInt16} = FCF & 0b0111, FCF >> 9 & 0b0111
 
 
 """
-    feature_classification(ftype::UInt16, fsub::UInt16) -> Symbol
+    feature_classification(ftype::UInt16, fsub::UInt16) -> Enum{UInt16}
 
-From the feature classification `ftype` and `fsub`type, return a descriptive `Symbol`
-explaining the feature classification type.
+From the feature classification `ftype` and `fsub`type, return a descriptive `Enum` with the
+human-readable feature classification.
 """
 function feature_classification(ftype::UInt16, fsub::UInt16)
-  if ftype == 0
-    missing
-  elseif ftype == 1
-    :clear
-  elseif ftype == 2
-    if fsub == 0
-      :low_trasparent
-    elseif fsub == 1
-      :low_opaque
-    elseif fsub == 2
-      :transition_sc
-    elseif fsub == 3
-      :cu
-    elseif fsub == 4
-      :ac
-    elseif fsub == 5
-      :as
-    elseif fsub == 6
-      :ci
-    elseif fsub == 7
-      :cb
+    feature = SkyCondition(ftype)
+    feature = if feature == aerosol
+        AerosolType(fsub)
+    elseif feature == cloud
+        CloudType(fsub)
+    else
+        feature
     end
-  elseif ftype == 3
-    if fsub == 0
-      :aerosol
-    elseif fsub == 1
-      :marine
-    elseif fsub == 2
-      :dust
-    elseif fsub == 3
-      :polluted
-    elseif fsub == 4
-      :remote
-    elseif fsub == 5
-      :polluted_dust
-    elseif fsub == 6
-      :smoke
-    elseif fsub == 7
-      :other
-    end
-  elseif ftype == 4
-    :stratospheric
-  elseif ftype == 5
-    :surface
-  elseif ftype == 6
-    :subsurface
-  elseif ftype == 7
-    :no_signal
-  end
+    return feature
 end
 
 
 """
-		atmosphericinfo(
-			sat::CPro,
-			hlevels::Vector{<:AbstractFloat},
-			isat::Int,
-			flightalt::Real,
-			flightid::Union{Int,String}
-		)::Union{Missing,Symbol}
+    atmosphericinfo(
+        sat::Union{CPro, CLay},
+        [hlevels::Vector{<:AbstractFloat},]
+        isat::Int,
+        flightalt::Union{Missing,Real},
+        track_num::Union{Int,String}
+    ) -> Enum{UInt16}
 
-From the `CPro` cloud profile data at data point `isat` in `Intersection`
-(index in the `DataFrame` of the intersection), return a `Symbol` with a human-readable
+From the `CPro` or `CLay` cloud profile data at data point `isat` in `Intersection`
+(index in the `DataFrame` of the intersection), return a `Enum{UInt16}` with a human-readable
 feature classification.
 
-Use the `hlevels` in the lidar column data and the `flightalt`itude to determine
+For `CPro` data, use the `hlevels` in the lidar column data and the `flightalt`itude to determine
 the atmospheric conditions (`feature`) at flight level at the intersection.
+For `CLay` data, only the `flightalt`itude and the `sat` data is used to determine the
+atmospheric conditions at flight level.
 
-`atmosphericinfo` returns a `missing` value, if no height level overlap between the
-flight altitude and the lidar levels was found or the feature array couldn't be accessed.
-On errors, `flightid` will be returned to identify the source of the error.
+`atmosphericinfo` returns `invalid` if `flightalt` is missing, no suitable lidar level
+is found near flight altitude, or the feature array cannot be accessed.
+
+`track_num` is used in warnings to identify the source of retrieval issues.
 """
+function atmosphericinfo end
+
 function atmosphericinfo(
-  sat::CPro,
-  hlevels::Vector{<:AbstractFloat},
-	isat::Int,
-  flightalt::Union{Missing,Real},
-	flightid::Union{Int,String}
-)::Union{Missing,Symbol}
-  ismissing(flightalt) && return missing
-  i = argmin(abs.(hlevels .- flightalt))
-  if abs(hlevels[i] - flightalt) > 60
-    println(); @warn string("insufficient altitudes for lidar data saved; ",
-      "missing used for feature in intersections of flight $(flightid)")
-    missing
-  else
-    try sat.data.atmos_state[isat][i]
-    catch
-      missing
+    sat::CPro,
+    hlevels::Vector{<:AbstractFloat},
+    isat::Int,
+    flightalt::Union{Missing,Real},
+    track_num::Union{Int32,String}
+)::Enum{UInt16}
+    ismissing(flightalt) && return invalid
+    isempty(hlevels) && return invalid
+    i = argmin(abs.(hlevels .- flightalt))
+    if abs(hlevels[i] - flightalt) > 60
+        progress_enabled() && println()
+        @warn string("insufficient altitudes for lidar data saved; ",
+        "invalid used for feature in intersections of flight $(track_num)")
+        invalid
+    else
+        state = get(sat.atmos_state, isat, Enum{UInt16}[])
+        feature = get(state, i, invalid)
+        if feature == invalid && (isat ∉ eachindex(sat.atmos_state) || i ∉ eachindex(state))
+            @error "failed to retrieve atmospheric state for flight $(track_num) "*
+                "at altitude $(hlevels[i]); setting to 'invalid'"
+        end
+        feature
     end
-  end
 end #function atmosphericinfo
 
-
-"""
-    atmosphericinfo(
-      sat::CLay,
-      alt::AbstractFloat,
-      isat::Int
-    )::Union{Missing,Symbol}
-
-From the `CLay` cloud layer data at data point `isat` in `Intersection`
-(index in the `DataFrame` of the intersection), return a `Symbol` with a human-readable
-feature classification at flight `alt`itude.
-
-`atmosphericinfo` returns a `missing` value, if no feature was found at flight level.
-"""
 function atmosphericinfo(
-  sat::CLay,
-  alt::Union{Missing,Real},
-  isat::Int
-)::Union{Missing,Symbol}
-  ismissing(alt) && return missing
-  top, base = sat.data[isat, [:layer_top, :layer_base]]
-  feature = try
-    for i = 1:length(top)
-      if base[i] ≤ alt ≤ top[i]
-        return sat.data.atmos_state[isat][i]
-      end
+    sat::CLay,
+    isat::Int,
+    alt::Union{Missing,Real},
+    track_num::Union{Int32,String}
+)::Enum{UInt16}
+    ismissing(alt) && return invalid
+    top = get(sat.layer_top, isat, nothing)
+    base = get(sat.layer_base, isat, nothing)
+    state = get(sat.atmos_state, isat, nothing)
+    if isnothing(top) || isnothing(base) || isnothing(state)
+        @error("failed to retrieve atmospheric state for flight $(track_num) at altitude $alt; "*
+            "setting to 'invalid'")
+        return invalid
     end
-  catch
-    return missing
-  end
-	isnothing(feature) && return missing
+
+    for i in eachindex(top)
+        if base[i] ≤ alt ≤ top[i]
+            return state[i]
+        end
+    end
+
+    invalid
 end #function atmosphericinfo
